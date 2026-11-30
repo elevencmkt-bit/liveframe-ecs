@@ -129,6 +129,9 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 3 and parts[0] == "cover":
                     t = studio.cover_thumb(parts[1], parts[2])
                     return self._file(t, "image/jpeg", cache=True) if t else self._json({"error": "not found"}, 404)
+                if len(parts) == 3 and parts[0] == "original":
+                    p = studio.focus_photo(parts[1], parts[2])
+                    return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)
                 if len(parts) == 3 and parts[0] == "photo":
                     p = studio.find_photo(parts[1], parts[2])
                     return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)

@@ -604,6 +604,21 @@ class Studio:
                     return c
         raise StudioError("The camera original of this photo is not on this Mac, so it can't be adjusted.")
 
+    def focus_photo(self, slug: str, name: str) -> Path | None:
+        """The camera JPEG at full size, for the 100% focus check in the review box (V2.2.2).
+        Falls back to the treated photo when the original is not on this Mac."""
+        found = self.find_photo(slug, name)
+        if found is None:
+            return None
+        ev = self.event(slug)
+        led = Ledger(ev.state_db)
+        try:
+            return self._original(ev, led, name)
+        except StudioError:
+            return found
+        finally:
+            led.close()
+
     def _editable(self, ev: Event, name: str) -> Path:
         if not re.fullmatch(NAME_RE, name or ""):
             raise StudioError("unknown photo")

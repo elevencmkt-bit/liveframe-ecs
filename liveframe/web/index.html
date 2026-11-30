@@ -51,7 +51,6 @@
   .tabs { display: flex; gap: 4px; margin: 18px 0 10px; align-items: center; }
   .tabs button { background: none; border: 0; padding: 6px 12px; border-radius: 8px; color: var(--soft); cursor: pointer; }
   .tabs button.on { background: var(--panel-2); color: var(--ink); }
-  .work { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 16px; align-items: start; }
   .grid-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
   .ph { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; outline: 2px solid transparent; }
   .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -60,8 +59,22 @@
   .ph:hover .acts, .ph.sel .acts { display: flex; }
   .ph .acts button { border: 0; border-radius: 999px; width: 34px; height: 34px; cursor: pointer; font-weight: 700; }
   .ph .acts .a { background: var(--green); color: #052e16; } .ph .acts .r { background: var(--red); color: #4c0519; }
-  .preview { position: sticky; top: 76px; }
-  .preview img { width: 100%; border-radius: 8px; background: #000; display: block; }
+  /* review box (V2.2.2): opens over the grid, big photo on the left, decisions and quick fix on the right */
+  dialog.review { width: min(1480px, 96vw); height: min(940px, 94vh); max-width: none; max-height: none; padding: 0; overflow: hidden; }
+  #preview { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: 100%; }
+  .stage { position: relative; background: #000; overflow: hidden; display: grid; place-items: center; min-height: 0; cursor: zoom-in; user-select: none; }
+  .stage #big { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  .stage.zoomed { cursor: zoom-out; } .stage.zoomed #big { visibility: hidden; }
+  .stage #zoom { position: absolute; left: 0; top: 0; max-width: none; max-height: none; display: none; }
+  .stage.zoomed #zoom { display: block; }
+  .stage .zlabel { position: absolute; left: 12px; top: 12px; background: rgba(11, 13, 16, .72); border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; color: var(--soft); pointer-events: none; }
+  .stage .arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 64px; border: 0; border-radius: 8px; background: rgba(11, 13, 16, .5); color: var(--ink); font-size: 22px; cursor: pointer; opacity: .55; }
+  .stage .arrow:hover { opacity: 1; } .stage .arrow.l { left: 10px; } .stage .arrow.r { right: 10px; } .stage .arrow[disabled] { display: none; }
+  .side { border-left: 1px solid var(--line); padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .side .head { display: flex; align-items: center; gap: 8px; } .side .head .x { margin-left: auto; font-size: 18px; padding: 2px 10px; }
+  .side .dec { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .side .dec .btn { padding: 11px 14px; font-size: 15px; } .side .dec .btn:only-child { grid-column: 1 / -1; }
+  .side .qf { margin-top: 0; }
+  .hint { font-size: 12.5px; color: var(--muted); }
   .keys { font-size: 12px; color: var(--muted); margin-top: 8px; } kbd { background: var(--panel-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11.5px; }
   .empty { padding: 50px 20px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; }
   .banner { background: #2a2108; border: 1px solid #5b4510; color: #fde68a; border-radius: 10px; padding: 10px 14px; margin-top: 12px; }
@@ -114,7 +127,7 @@
   .cover.none b { font-size: 17px; letter-spacing: .06em; text-transform: uppercase; overflow-wrap: anywhere; } .cover.none span { font-size: 12px; color: var(--muted); }
   .shuffle { position: absolute; top: 8px; right: 8px; background: rgba(11, 13, 16, .65); border: 1px solid rgba(255, 255, 255, .16); color: var(--ink); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; opacity: 0; transition: opacity .15s; }
   .event:hover .shuffle, .shuffle:focus-visible { opacity: 1; } .shuffle:hover { border-color: var(--yellow); }
-  @media (max-width: 1000px) { details.adv .grid { grid-template-columns: 1fr; } .drops, .pv { grid-template-columns: 1fr 1fr; } .work { grid-template-columns: 1fr; } .preview { position: static; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1000px) { details.adv .grid { grid-template-columns: 1fr; } .drops, .pv { grid-template-columns: 1fr 1fr; } #preview { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; } .side { border-left: 0; border-top: 1px solid var(--line); max-height: 45vh; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -129,6 +142,7 @@
 </header>
 <main id="view"></main>
 <dialog id="dlg"></dialog>
+<dialog id="rv" class="review"><div id="preview"></div></dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -140,7 +154,7 @@ const api = async (path, body) => {
   if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
   return j;
 };
-const toast = (t, ms = 2600) => { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = 'none'), ms); };
+const toast = (t, ms = 2600) => { const el = $('#toast'); const host = $('#rv').open ? $('#rv') : document.body; if (el.parentNode !== host) host.appendChild(el); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = 'none'), ms); };
 const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
 
 let S = { route: 'events', slug: null, folder: 'review', photos: [], sel: 0, state: null, ev: null, data: null };
@@ -169,6 +183,7 @@ $('#nav-setup').onclick = () => go('setup');
 function readHash() { const [, r, s] = location.hash.split('/'); if (r) { S.route = r === 'settings' ? 'setup' : r; S.slug = s || null; } }
 
 async function render() {
+  if (S.route !== 'event' && $('#rv').open) $('#rv').close();
   for (const r of ['events', 'looks', 'setup']) $('#nav-' + r).classList.toggle('on', r === S.route || (r === 'events' && S.route === 'event'));
   if (S.route === 'setup') return renderSetup();
   if (S.route === 'looks') return renderLooks();
@@ -294,9 +309,9 @@ async function renderEvent() {
     <div id="banner"></div>
     <div class="tabs">
       ${['review', 'sent', 'rejected'].map((f) => `<button data-f="${f}" class="${S.folder === f ? 'on' : ''}">${f === 'review' ? 'To review' : f === 'sent' ? 'In gallery' : 'Rejected'}</button>`).join('')}
-      <span style="margin-left:auto" class="row"><button class="btn" id="approve-all" title="Approve every photo waiting for review">Approve all</button></span>
+      <span style="margin-left:auto" class="row"><span class="hint">Click a photo to review it</span><button class="btn" id="approve-all" title="Approve every photo waiting for review">Approve all</button></span>
     </div>
-    <div class="work"><div id="grid"></div><div class="card preview" id="preview"></div></div>`;
+    <div id="grid"></div>`;
   $('#back').onclick = (e) => { e.preventDefault(); go('events'); };
   $('#edit').onclick = () => eventForm(S.ev);
   $('#addmob')?.addEventListener('click', (e) => { e.preventDefault(); eventForm(S.ev); });
@@ -359,8 +374,8 @@ function paintGrid() {
   $('#approve-all').style.display = S.folder === 'review' && S.photos.length ? '' : 'none';
   if (!S.photos.length) {
     g.innerHTML = `<div class="empty">${S.folder === 'review' ? (S.ev.status === 'live' ? 'Waiting for photos from the camera…' : 'Press ▶ Play to start receiving photos.') : 'Nothing here yet.'}</div>`;
-    flushAdjust(); Q.name = null; $('#preview').dataset.name = '';
-    $('#preview').innerHTML = `<p class="muted small">Select a photo to see it large.</p>${keysHelp()}`; return;
+    if ($('#rv').open) { $('#rv').close(); if (S.folder === 'review') toast('All photos reviewed ✓'); }
+    return;
   }
   const acts = S.folder === 'review' ? `<button class="a" title="Approve (A)">✓</button><button class="r" title="Reject (R)">✕</button>` : S.folder === 'rejected' ? `<button class="a" title="Approve after all (A)">✓</button>` : '';
   g.innerHTML = `<div class="grid-photos">${S.photos.map((p, i) => `<div class="ph ${i === S.sel ? 'sel' : ''}" data-i="${i}"><img loading="lazy" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=360&v=${p.v || 0}" alt=""><div class="acts">${acts}</div></div>`).join('')}</div>`;
@@ -369,13 +384,48 @@ function paintGrid() {
     el.onclick = (e) => {
       if (e.target.classList.contains('a')) return decide([S.photos[i].name], 'approve');
       if (e.target.classList.contains('r')) return decide([S.photos[i].name], 'reject');
-      S.sel = i; paintGrid();
+      openReview(i);
     };
   });
-  paintPreview();
+  if ($('#rv').open) paintPreview();
+  else document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' });
 }
 
-const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject${S.folder !== 'sent' ? ' · <kbd>E</kbd> adjust · <kbd>1</kbd>–<kbd>9</kbd> preset · <kbd>Z</kbd> undo' : ''}</div>`;
+// ── review box (V2.2.2) ───────────────────────────────────────
+// Click a photo: the box opens in the middle of the screen. Approve / Reject keeps it open and shows the
+// next photo; it closes only with ✕, Esc or a click outside. Click the big photo: 100% of the camera
+// original, to check focus (move the mouse to look around; click again to go back).
+function openReview(i) {
+  S.sel = i; const rv = $('#rv');
+  if (!rv.open) { $('#preview').dataset.name = ''; rv.showModal(); }
+  paintGrid(); document.activeElement?.blur();
+}
+$('#rv').addEventListener('click', (e) => { if (e.target === $('#rv')) $('#rv').close(); });  // click outside the box
+$('#rv').addEventListener('cancel', (e) => { if (zoomed()) { e.preventDefault(); unzoom(); } });  // Esc: leave 100% first
+$('#rv').addEventListener('close', () => { flushAdjust(); Q.name = null; $('#preview').dataset.name = ''; paintGrid(); });
+const zoomed = () => !!$('#stage')?.classList.contains('zoomed');
+function unzoom() { $('#stage')?.classList.remove('zoomed'); const l = $('#zlabel'); if (l) l.hidden = true; }
+function toggleZoom(e) {
+  const st = $('#stage'), z = $('#zoom'), p = S.photos[S.sel]; if (!st || !p) return;
+  if (zoomed() || !$('#zlabel').hidden) return unzoom();
+  const r = st.getBoundingClientRect();
+  const at = e && e.clientX ? { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height } : { x: .5, y: .5 };
+  $('#zlabel').hidden = false;
+  const pan = (pt) => {
+    const ox = Math.max(0, z.naturalWidth - r.width), oy = Math.max(0, z.naturalHeight - r.height);
+    z.style.transform = `translate(${z.naturalWidth < r.width ? (r.width - z.naturalWidth) / 2 : -ox * pt.x}px, ${z.naturalHeight < r.height ? (r.height - z.naturalHeight) / 2 : -oy * pt.y}px)`;
+  };
+  st.onmousemove = (m) => { if (zoomed()) { const b = st.getBoundingClientRect(); pan({ x: (m.clientX - b.left) / b.width, y: (m.clientY - b.top) / b.height }); } };
+  const src = `/original/${S.slug}/${encodeURIComponent(p.name)}`;
+  const show = () => { st.classList.add('zoomed'); $('#zlabel').textContent = '100% · camera original · click or Esc to go back'; pan(at); };
+  if (z.dataset.src === src && z.complete && z.naturalWidth) return show();
+  $('#zlabel').textContent = 'Loading 100%…';
+  z.onload = () => { if (z.isConnected && z.dataset.src === src) show(); };
+  z.onerror = () => { $('#zlabel').textContent = 'Could not open the original'; };
+  z.dataset.src = src; z.src = src;
+}
+
+const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · ${S.folder !== 'sent' ? '<kbd>A</kbd> approve · ' : ''}${S.folder === 'review' ? '<kbd>R</kbd> reject · ' : ''}<kbd>F</kbd> 100% · ${S.folder !== 'sent' ? '<kbd>E</kbd> adjust · <kbd>1</kbd>–<kbd>9</kbd> preset · <kbd>Z</kbd> undo · ' : ''}<kbd>Esc</kbd> close</div>`;
 const editableFolder = () => S.folder === 'review' || S.folder === 'rejected';
 
 // ── quick fix (V2.2): Auto, sliders, presets ───────────────────
@@ -411,13 +461,17 @@ function wireChips() {
 function paintPreview(force) {
   const p = S.photos[S.sel]; if (!p) return;
   const box = $('#preview');
-  if (!force && box.dataset.name === p.name && box.dataset.folder === S.folder) { document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' }); return; }
+  if (!force && box.dataset.name === p.name && box.dataset.folder === S.folder) { document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' }); paintCount(); return; }
   flushAdjust();
   box.dataset.name = p.name; box.dataset.folder = S.folder;
   const ed = editableFolder();
   const btns = S.folder === 'review' ? `<button class="btn green" id="pa">✓ Approve</button><button class="btn red" id="pr">✕ Reject</button>` : S.folder === 'rejected' ? `<button class="btn green" id="pa">✓ Approve after all</button>` : '';
-  box.innerHTML = `<img id="big" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1200&v=${p.v || 0}" alt="">
-    <div class="row" style="margin-top:10px"><span class="small soft">${esc(p.name)}</span><span style="margin-left:auto" class="row">${btns}</span></div>
+  box.innerHTML = `<div class="stage" id="stage" title="Click to see 100% (focus check)"><img id="big" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1600&v=${p.v || 0}" alt="" draggable="false"><img id="zoom" alt="" draggable="false"><span class="zlabel" id="zlabel" hidden></span>
+      <button class="arrow l" id="prev" title="Previous (←)">‹</button><button class="arrow r" id="next" title="Next (→)">›</button></div>
+    <div class="side">
+    <div class="head"><span class="small soft" id="rv-count"></span><button class="btn x" id="rv-x" title="Close (Esc)">✕</button></div>
+    <div class="small soft" style="word-break:break-all">${esc(p.name)}</div>
+    ${btns ? `<div class="dec">${btns}</div>` : ''}
     ${ed ? `<div class="qf">
       <div class="row"><button class="btn" id="q-auto" title="Exposure, white balance and contrast in one click">✨ Auto</button><button class="btn" id="q-open" title="Adjust (E)">Adjust</button><button class="btn" id="q-reset" title="Back to the photo as shot">Reset</button><span class="small muted" id="q-state" style="margin-left:auto"></span></div>
       <div class="chips" id="q-chips"></div>
@@ -428,9 +482,15 @@ function paintPreview(force) {
         <div class="plist" id="q-plist"></div>
       </div>
     </div>` : ''}
-    ${S.folder !== 'sent' ? keysHelp() : ''}`;
+    ${keysHelp()}
+    </div>`;
   $('#pa')?.addEventListener('click', () => decide([p.name], 'approve'));
   $('#pr')?.addEventListener('click', () => decide([p.name], 'reject'));
+  $('#rv-x').onclick = () => $('#rv').close();
+  $('#prev').onclick = (e) => { e.stopPropagation(); step(-1); };
+  $('#next').onclick = (e) => { e.stopPropagation(); step(1); };
+  $('#stage').onclick = toggleZoom;
+  paintCount();
   document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' });
   Q.name = null;
   if (!ed) return;
@@ -544,12 +604,14 @@ async function undo() {
 
 document.addEventListener('keydown', (e) => {
   if (S.route !== 'event' || $('#dlg').open || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!$('#rv').open && e.key === 'Enter' && S.photos[S.sel] && !/^(button|a|input|select|textarea)$/i.test(e.target.tagName)) { openReview(S.sel); e.preventDefault(); return; }
   const t = e.target, range = t.tagName === 'INPUT' && t.type === 'range';
   if (/input|select|textarea/i.test(t.tagName) && !range) return;
   if (range && e.key.startsWith('Arrow')) return;  // arrows move the slider
   const k = e.key.toLowerCase(), cur = S.photos[S.sel];
-  if (e.key === 'ArrowRight' && S.sel < S.photos.length - 1) { S.sel++; paintGrid(); e.preventDefault(); }
-  else if (e.key === 'ArrowLeft' && S.sel > 0) { S.sel--; paintGrid(); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
+  else if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
+  else if (k === 'f' && cur && $('#rv').open) toggleZoom();
   else if (k === 'a' && cur && S.folder !== 'sent') decide([cur.name], 'approve');
   else if ((k === 'r' || k === 'x') && cur && S.folder === 'review') decide([cur.name], 'reject');
   else if (k === 'e' && cur && editableFolder()) togglePanel();
@@ -559,6 +621,11 @@ document.addEventListener('keydown', (e) => {
   if (range) t.blur();
 });
 
+function step(d) { const i = S.sel + d; if (i < 0 || i >= S.photos.length) return; S.sel = i; paintGrid(); }
+function paintCount() {
+  const c = $('#rv-count'); if (c) c.textContent = `${S.sel + 1} of ${S.photos.length} · ${S.folder === 'review' ? 'To review' : S.folder === 'sent' ? 'In gallery' : 'Rejected'}`;
+  const pv = $('#prev'), nx = $('#next'); if (pv) pv.disabled = S.sel <= 0; if (nx) nx.disabled = S.sel >= S.photos.length - 1;
+}
 async function act(path, body) { try { return await api(path, body); } catch (e) { toast(e.message, 5000); return null; } }
 
 async function sendMsg(kind) {
@@ -663,7 +730,7 @@ function lookForm(look) {
 // ── setup (first use) ─────────────────────────────────────────
 const CAMERAS = {
   'A7 IV': { menu: 'Menu → Network → Transfer/Remote → FTP Transfer Func.', tips: ['FTP Transfer Func.: On · Auto FTP Transfer: On', 'Secure Protocol: Off · Passive Mode: On', 'Directory: Root', 'RAW+J Trans. Target: JPEG Only (if you shoot RAW & JPEG)'] },
-  'A7 III': { menu: 'Menu → Network → FTP Transfer Func. → Server Setting', tips: ['Firmware 4.00 or newer', 'Wi-Fi: 2.4 GHz only (the travel router must have a 2.4 GHz network)', 'Secure Protocol: Off · Passive Mode: On', 'Record RAW & JPEG, with RAW+J Trans. Target = JPEG Only', 'The A7 III sends in batches: FTP Transfer → Target: This Date / Not transferred → OK'] },
+  'A7 III': { menu: 'Menu → Network → FTP Transfer Func. → Server Setting', tips: ['Firmware 4.00 or newer', 'Wi-Fi: 2.4 GHz only (the travel router must have a 2.4 GHz network)', 'Secure Protocol: Off · Passive Mode: On', 'Record RAW & JPEG, with RAW+J Trans. Target = JPEG Only', 'Automatic Transfer: On · FTP Power Save: Off'] },
 };
 let camTab = 'A7 IV';
 async function renderSetup() {

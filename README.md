@@ -1,5 +1,13 @@
 # LiveFrame ECS
 
+## V2.2.2 · revisão num box central + 100% para conferir foco (30/11/2026)
+
+- **Clique numa foto** da grade: abre um box no centro da tela com a foto grande à esquerda e, à direita, Approve / Reject, Auto, Adjust e presets. O painel fixo ao lado da grade saiu.
+- **Approve / Reject não fecha o box**: a próxima foto já abre. O box fecha só no ✕, com `Esc` ou clicando fora. Setas ‹ › (ou `←` `→`) navegam; contador "3 of 12".
+- **Clique na foto grande** (ou `F`): 100% do original da câmera, para conferir o foco; mover o mouse percorre a foto; clique ou `Esc` volta. Sem o original no Mac, mostra a foto tratada. Rota `/original/<evento>/<foto>`.
+- Na grade, `Enter` abre o box na foto selecionada. Atalhos de antes continuam (`A`, `R`, `E`, `1`–`9`, `Z`).
+- Setup → Camera → A7 III: a dica "sends in batches" virou "Automatic Transfer: On · FTP Power Save: Off" (firmware 4.x manda cada foto na hora).
+
 ## V2.2.1 · foto nova sem ajuste + capa nos eventos (30/11/2026)
 
 - **Toda foto nova abre como foi feita**: sliders em 0, sem Auto e sem preset. Ajuste de uma foto nunca passa para a próxima.
