@@ -3,6 +3,10 @@
 Each Hub gallery has a LiveFrame key (Hub → gallery → LiveFrame → Create key). The app keeps
 it in the Keychain under `hub:<event key ref>`; LIVEFRAME_HUB_KEY overrides it for the CLI.
 The Hub skips a photo whose name is already in the gallery, so offline retries never duplicate.
+
+V2.1.1: Levi connects the app to the Hub once (Hub → Galleries → LiveFrame app → Connect; Setup → Gallery here).
+That studio key (lfs_…) lives in the Keychain under `hub:studio`. With it, New event asks the Hub to create
+the event's gallery and keeps the gallery key it returns, so the photographer never sees a key.
 """
 from __future__ import annotations
 
@@ -34,10 +38,19 @@ def _key(event: Event) -> str:
     return key
 
 
+STUDIO_KEY = "hub:studio"
+STUDIO_KEY_RE = r"lfs_[A-Za-z0-9_-]{20,80}"
+
+
 def _call(event: Event, method: str, path: str, body: bytes | None = None,
           headers: dict | None = None, key: str | None = None) -> dict:
-    req = urllib.request.Request(event.hub_url.rstrip("/") + path, data=body, method=method,
-                                 headers={"authorization": f"Bearer {key or _key(event)}",
+    return _request(event.hub_url, key or _key(event), method, path, body, headers)
+
+
+def _request(hub_url: str, key: str, method: str, path: str, body: bytes | None = None,
+             headers: dict | None = None) -> dict:
+    req = urllib.request.Request(hub_url.rstrip("/") + path, data=body, method=method,
+                                 headers={"authorization": f"Bearer {key}",
                                           "user-agent": "LiveFrame-ECS", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
@@ -61,3 +74,21 @@ def upload_photo(event: Event, file: Path) -> dict:
     return _call(event, "POST", "/api/liveframe/photo", body=file.read_bytes(),
                  headers={"content-type": "image/jpeg",
                           "x-file-name": urllib.parse.quote(file.name)})
+
+
+def studio_linked() -> bool:
+    return secrets.has(STUDIO_KEY)
+
+
+def check_studio(hub_url: str, key: str) -> dict:
+    """{ok, name} when the Hub accepts this studio key."""
+    return _request(hub_url, key, "GET", "/api/liveframe/studio")
+
+
+def create_gallery(hub_url: str, event_id: str, title: str, client: str = "") -> dict:
+    """Creates (or finds again) the event's gallery in the Hub → {key, link, id, existed}."""
+    key = secrets.get(STUDIO_KEY)
+    if not key:
+        raise HubError("the app is not connected to the Hub (Setup → Gallery)")
+    body = json.dumps({"event": event_id, "title": title, "client": client}).encode()
+    return _request(hub_url, key, "POST", "/api/liveframe/event", body, {"content-type": "application/json"})

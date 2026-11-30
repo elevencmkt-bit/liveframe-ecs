@@ -1,5 +1,13 @@
 # LiveFrame ECS
 
+## V2.1.1 · galeria criada sozinha no Hub (30/11/2026)
+
+- O Levi liga o app ao Hub **uma vez**: no Hub, Galleries → LiveFrame app → Connect LiveFrame; no app, Setup → 3 Gallery → cola a chave (`lfs_…`, fica no Keychain) → Connect.
+- Daí em diante, cada **New event** cria a própria galeria no Hub (publicada, com link) e guarda a chave dela no Keychain. O fotógrafo não vê chave nenhuma.
+- Sem internet na hora: o evento é criado igual e o app tenta criar a galeria de novo a cada minuto. As fotos esperam na fila.
+- A chave por galeria (Edit → Advanced) continua funcionando como antes, só aparece quando o app não está ligado ao Hub.
+- No Hub: rodar `supabase/migrations/109_liveframe_studio_link.sql` (repo ecs-hub) antes.
+
 ## V2.1 · Looks, setup guiado e SMS (30/11/2026)
 
 - **Setup** (abre sozinho no primeiro uso): 4 passos com check verde. (1) **Camera**: abas A7 IV / A7 III com servidor, porta, usuário e senha (escondida, botão *Show*) e botões *Copy*; fica verde quando a câmera loga. (2) **Look**. (3) **Gallery**: Hub (padrão) ou pasta do Drive. (4) **SMS**: colar a chave da API do Quo uma vez (vai para o Keychain) e mandar um SMS de teste para o celular do Levi.

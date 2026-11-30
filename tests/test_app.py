@@ -20,6 +20,7 @@ from liveframe.ftpserver import FTP_USER, CameraFTP, ftp_password
 from liveframe.studio import Studio, StudioError
 
 KEY = "lf_" + "k" * 32
+STUDIO = "lfs_" + "s" * 32
 
 
 class FakeHub:
@@ -29,6 +30,8 @@ class FakeHub:
         self.files: dict[str, bytes] = {}
         self.posts = 0
         self.lose_next_response = False
+        self.events: dict[str, dict] = {}   # V2.1.1: galleries made by the app (event id → request)
+        self.down = False                   # the Hub can't be reached / answers 503
         hub = self
 
         class H(BaseHTTPRequestHandler):
@@ -44,12 +47,27 @@ class FakeHub:
                 self.wfile.write(body)
 
             def do_GET(self):
+                if hub.down:
+                    return self._out(503, {"error": "down"})
+                if self.path == "/api/liveframe/studio":
+                    ok = self.headers.get("authorization") == f"Bearer {STUDIO}"
+                    return self._out(200 if ok else 401, {"ok": True, "name": "LiveFrame"} if ok else {"error": "invalid key"})
                 if self.headers.get("authorization") != f"Bearer {KEY}":
                     return self._out(401, {"error": "invalid key"})
                 self._out(200, {"title": "Expo", "published": True, "status": "publicada",
                                 "link": "https://hub.example/g/expo-abc123"})
 
             def do_POST(self):
+                if hub.down:
+                    return self._out(503, {"error": "down"})
+                if self.path == "/api/liveframe/event":
+                    if self.headers.get("authorization") != f"Bearer {STUDIO}":
+                        return self._out(401, {"error": "invalid key"})
+                    body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+                    existed = body["event"] in hub.events
+                    hub.events[body["event"]] = body
+                    return self._out(200 if existed else 201, {"key": KEY, "link": "https://hub.example/g/expo-abc123",
+                                                               "id": "g1", "existed": existed})
                 if self.headers.get("authorization") != f"Bearer {KEY}":
                     return self._out(401, {"error": "invalid key"})
                 name = urllib.request.unquote(self.headers.get("x-file-name", ""))

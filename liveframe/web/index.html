@@ -202,7 +202,8 @@ async function eventForm(ev) {
           <label><span>Curation</span><select name="curation"><option value="review" ${ev?.curation !== 'all' ? 'selected' : ''}>Review — I approve each photo</option><option value="all" ${ev?.curation === 'all' ? 'selected' : ''}>All — publish everything</option></select></label>
           <label><span>Output size (long edge)</span><select name="long_edge"><option value="">Look's size</option>${[2048, 2560, 1600].map((n) => `<option ${ev?.long_edge_custom && +ev.long_edge === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label><span>Gallery</span><select name="backend" id="backend"><option value="hub" ${backend !== 'folder' ? 'selected' : ''}>Hub gallery (standard)</option><option value="folder" ${backend === 'folder' ? 'selected' : ''}>Drive folder</option></select></label>
-          <label class="hubf"><span>Hub gallery key ${ev?.hub_key ? '— saved ✓ (paste only to replace)' : ''}</span><input type="password" name="hub_key" autocomplete="off" placeholder="lf_… (Hub → Galleries → the gallery → LiveFrame)"></label>
+          ${su.hub_linked && !ev?.hub_key ? `<p class="hubf muted small full">The Hub creates this event's gallery by itself ✓</p>` : ''}
+          <label class="hubf${su.hub_linked && !ev?.hub_key ? ' keyf' : ''}"><span>Hub gallery key ${ev?.hub_key ? '— saved ✓ (paste only to replace)' : ''}</span><input type="password" name="hub_key" autocomplete="off" placeholder="lf_… (Hub → Galleries → the gallery → LiveFrame)"></label>
           <label class="full drivef"><span>Drive for desktop folder</span><input type="text" name="target" value="${esc(ev?.target || '')}" placeholder="~/Library/CloudStorage/GoogleDrive-…/My Drive/LiveFrame/Event"></label>
           <label class="full drivef"><span>Gallery link to send the client</span><input type="text" name="gallery_link" value="${esc(ev?.backend === 'folder' ? ev.gallery_link : '')}" placeholder="https://drive.google.com/drive/folders/…"></label>
         </div>
@@ -210,7 +211,7 @@ async function eventForm(ev) {
       <div class="full row"><span class="err" id="ferr"></span><button type="button" class="btn" id="cancel" style="margin-left:auto">Cancel</button><button class="btn primary">${ev ? 'Save' : 'Create event'}</button></div>
     </form>`;
   const f = $('#ef', dlg);
-  const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
+  const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn && !x.classList.contains('keyf') ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
   f.backend.onchange = sync; sync();
   $('#tolooks', dlg)?.addEventListener('click', () => dlg.close());
   $('#cancel', dlg).onclick = () => dlg.close();
@@ -288,14 +289,14 @@ function paintEvent() {
   const p = $('#play'); p.textContent = ev.status === 'live' ? '❚❚ Pause' : '▶ Play'; p.disabled = ev.status === 'closed';
   $('#close').disabled = ev.status === 'closed';
   $('#stats').innerHTML = stat('To review', c.review, c.review > 0) + stat('Queue', c.queue) + stat('Sent', c.sent) + stat('Rejected', c.rejected) + stat('Videos', c.videos);
-  $('#glink').innerHTML = ev.gallery_link ? `<a href="${esc(ev.gallery_link)}" target="_blank">${esc(ev.gallery_link)}</a>` : `<span class="muted">Waiting for the Hub (key + internet)…</span> <a href="#" id="gcheck">Check now</a>`;
+  $('#glink').innerHTML = ev.gallery_link ? `<a href="${esc(ev.gallery_link)}" target="_blank">${esc(ev.gallery_link)}</a>` : `<span class="muted">${ev.backend === 'hub' ? 'Creating the gallery in the Hub…' : 'No gallery link yet (Edit → Advanced).'}</span> <a href="#" id="gcheck">Check now</a>`;
   $('#gcheck')?.addEventListener('click', async (e) => { e.preventDefault(); const r = await act(`/api/events/${S.slug}/gallery`, {}); if (r?.error) toast(r.error, 5000); refreshEvent(); });
   const online = S.state?.online;
   $('#qinfo').textContent = c.queue ? (online ? `${c.queue} going to the gallery…` : `Offline: ${c.queue} waiting in the queue — they go out when the internet is back.`) + (c.retry_error ? ` (${c.retry_error})` : '') : c.sent ? `All approved photos are in the gallery. Last client notice: ${ago(c.last_notice)}.` : '';
   $('#notify').textContent = c.since_notice ? `Send update now (${c.since_notice} new)` : 'Send update now';
   const warn = [];
   if (c.raw) warn.push(`RAW received: set the camera to RAW &amp; JPEG, send JPEG only. (${c.raw} RAW file${c.raw > 1 ? 's' : ''} ignored)`);
-  if (ev.backend === 'hub' && !ev.hub_key) warn.push('Gallery not connected: Edit → Advanced → paste the Hub gallery key. Photos wait in the queue until then.');
+  if (ev.backend === 'hub' && !ev.hub_key) warn.push(S.state?.setup?.hub_linked ? 'Creating the gallery in the Hub (needs internet). Photos wait in the queue until it is ready.' : 'Gallery not connected: <a href="#/setup">Setup → Gallery</a> → connect the app to the Hub. Photos wait in the queue until then.');
   if (!ev.sms_ready) warn.push('SMS is not connected yet: <a href="#/setup">Setup → SMS</a>.');
   else if (!ev.client_mobile) warn.push('No client mobile: the hourly SMS is off. Edit the event to add it.');
   $('#banner').innerHTML = warn.map((w) => `<div class="banner">${w}</div>`).join('') + (ev.sms_ready && ev.client_mobile && ev.status === 'live' ? '<p class="muted small" style="margin:10px 0 0">The client gets an SMS every hour when there are new photos.</p>' : '');
@@ -496,10 +497,14 @@ async function renderSetup() {
         <button class="btn" id="golooks">Open Looks</button> <button class="btn" id="newlook2">+ New Look</button>
       </div>
       <div class="card step"><h2><span class="num" id="n-gallery">3</span>Gallery</h2>
-        <p class="soft small">Where approved photos go. Hub gallery is the standard: create the gallery in the Hub (Galleries) and paste its LiveFrame key in the event, under Advanced.</p>
-        <label class="row"><input type="radio" name="gal" value="hub" ${su.gallery_default !== 'folder' ? 'checked' : ''}> Hub gallery (standard)</label>
-        <label class="row" style="margin-top:4px"><input type="radio" name="gal" value="folder" ${su.gallery_default === 'folder' ? 'checked' : ''}> Drive folder</label>
-        <div class="row" style="margin-top:10px"><button class="btn primary" id="galok">Use this</button></div>
+        <p class="soft small">Approved photos go to the client's gallery in the Hub. Connect once (Levi): in the Hub, Galleries → LiveFrame app → Connect LiveFrame, then paste the key here. After that, every new event gets its own gallery and link by itself.</p>
+        <div class="row"><input type="password" id="hkey" autocomplete="off" placeholder="${su.hub_linked ? 'Connected ✓ — paste only to replace' : 'Hub connection key (lfs_…)'}" style="max-width:360px"><button class="btn primary" id="hublink">Connect</button></div>
+        <p class="small" id="hubstate">${su.hub_linked ? '<span class="ok">✓ Connected to the Hub.</span>' : ''}</p>
+        <details style="margin-top:6px"><summary class="small muted" style="cursor:pointer">Use a Drive folder instead</summary>
+          <label class="row" style="margin-top:6px"><input type="radio" name="gal" value="hub" ${su.gallery_default !== 'folder' ? 'checked' : ''}> Hub gallery (standard)</label>
+          <label class="row" style="margin-top:4px"><input type="radio" name="gal" value="folder" ${su.gallery_default === 'folder' ? 'checked' : ''}> Drive folder</label>
+          <div class="row" style="margin-top:8px"><button class="btn" id="galok">Use this</button></div>
+        </details>
       </div>
       <div class="card step"><h2><span class="num" id="n-sms">4</span>SMS</h2>
         <p class="soft small">Client messages go out by SMS from ${esc(fmtPhone(su.sms_from))} (Quo). Paste the Quo API key once (Quo → Settings → API); it is kept in the Mac's Keychain.</p>
@@ -522,6 +527,7 @@ async function renderSetup() {
   $('#golooks').onclick = () => go('looks');
   $('#newlook2').onclick = () => lookForm();
   $('#galok').onclick = async () => { const v = document.querySelector('input[name=gal]:checked').value; const r = await act('/api/setup/gallery', { gallery_default: v }); if (r) { paintSetupChecks(r); toast('Saved ✓'); } };
+  $('#hublink').onclick = async () => { const k = $('#hkey').value.trim(); if (!k) return; $('#hubstate').innerHTML = '<span class="muted">Checking with the Hub…</span>'; try { const r = await api('/api/setup/hub-link', { key: k }); $('#hkey').value = ''; $('#hkey').placeholder = 'Connected ✓ — paste only to replace'; paintSetupChecks(r); $('#hubstate').innerHTML = '<span class="ok">✓ Connected to the Hub.</span>'; } catch (e) { $('#hubstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
   $('#savekey').onclick = async () => { const k = $('#qkey').value.trim(); if (!k) return; const r = await act('/api/setup/sms-key', { key: k }); if (r) { $('#qkey').value = ''; $('#qkey').placeholder = 'Key saved ✓ — paste only to replace'; paintSetupChecks(r); toast('Key saved in the Keychain ✓'); } };
   $('#testsms').onclick = async () => { $('#smsstate').innerHTML = '<span class="muted">Sending…</span>'; try { const r = await api('/api/setup/sms-test', { mobile: $('#mymob').value }); paintSetupChecks(r); $('#smsstate').innerHTML = '<span class="ok">✓ Test SMS sent. Check your phone.</span>'; } catch (e) { $('#smsstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
   $('#sf').onsubmit = async (e) => { e.preventDefault(); await act('/api/settings', Object.fromEntries(new FormData(e.target))); $('#sok').textContent = 'Saved ✓'; };

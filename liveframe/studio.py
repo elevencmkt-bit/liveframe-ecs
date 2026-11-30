@@ -46,6 +46,7 @@ SETTLE = 2.0
 RAW_EXT = {".arw", ".srf", ".sr2", ".cr2", ".cr3", ".nef", ".dng", ".raf", ".orf", ".rw2"}
 NOTICE_EVERY = 3600.0      # automatic SMS update: at most once an hour, only with new photos
 NOTICE_RETRY = 300.0       # a failed automatic SMS is tried again after 5 min
+GALLERY_RETRY = 60.0       # a gallery the Hub could not create yet (offline) is tried again every minute
 
 
 class StudioError(ValueError):
@@ -88,6 +89,7 @@ class Studio:
         self.lock = threading.RLock()
         self.looks = Looks(self.home)
         self._auto_try: dict[str, float] = {}
+        self._gallery_try: dict[str, float] = {}
         self.net = Net()
         self.camera = None              # ftpserver.CameraStatus when the FTP server runs
         self.recaps: dict[str, dict] = {}
@@ -102,7 +104,7 @@ class Studio:
     def settings(self) -> dict:
         base = {"hub_url": DEFAULT_HUB_URL, "ftp_port": 2121, "tether_folder": "", "active": "",
                 "camera_ok_at": 0, "gallery_default": "", "owner_mobile": "", "sms_test_ok_at": 0,
-                "sms_from": sms.STUDIO_NUMBER}
+                "sms_from": sms.STUDIO_NUMBER, "install_id": ""}
         try:
             base.update(json.loads(self.settings_file.read_text()))
         except (FileNotFoundError, ValueError):
@@ -113,12 +115,21 @@ class Studio:
         with self.lock:
             s = self.settings()
             allowed = {"hub_url", "ftp_port", "tether_folder", "active", "camera_ok_at", "gallery_default",
-                       "owner_mobile", "sms_test_ok_at"}
+                       "owner_mobile", "sms_test_ok_at", "install_id", "hub_linked_at"}
             s.update({k: v for k, v in changes.items() if k in allowed})
             tmp = self.settings_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(s, indent=2))
             os.replace(tmp, self.settings_file)
             return s
+
+    def install_id(self) -> str:
+        """This Mac's id for the Hub, so two Macs (or iPads) never share a gallery by event name."""
+        with self.lock:
+            iid = self.settings().get("install_id")
+            if not iid:
+                iid = "lf-" + os.urandom(5).hex()
+                self.save_settings(install_id=iid)
+            return iid
 
     @property
     def inbox(self) -> Path:
@@ -311,7 +322,34 @@ class Studio:
             ev.ensure_dirs()
         if backend == "hub" and secrets.has(f"hub:{slug}"):
             self.refresh_gallery(slug)
+        elif backend == "hub" and hub.studio_linked():
+            self.ensure_gallery(slug)  # offline → the engine tries again every minute
         return self.summary(self.event(slug))
+
+    def ensure_gallery(self, slug: str) -> dict:
+        """V2.1.1: the Hub creates the event's gallery; the app keeps its key (Keychain) and client link."""
+        ev = self.event(slug)
+        if ev.publish_backend != "hub" or secrets.has(hub.key_name(ev)):
+            return {"link": ev.gallery_link}
+        self._gallery_try[slug] = time.time()
+        try:
+            info = hub.create_gallery(self.settings()["hub_url"], f"{self.install_id()}.{slug}", ev.name, ev.client)
+        except hub.HubError as exc:
+            log.warning("Hub gallery for %s not created yet (%s)", slug, exc)
+            return {"error": str(exc)}
+        key, link = str(info.get("key", "")), str(info.get("link", ""))
+        if not re.fullmatch(r"lf_[A-Za-z0-9_-]{20,80}", key) or not link.startswith(("https://", "http://")):
+            return {"error": "The Hub answered without a gallery."}
+        secrets.set(hub.key_name(ev), key)
+        with self.lock:
+            import tomllib
+            f = self.event_file(slug)
+            raw = tomllib.loads(f.read_text(encoding="utf-8"))
+            raw.setdefault("publish", {})["gallery_link"] = link
+            raw.setdefault("app", {}).update({"gallery_auto": True, "gallery_published": True,
+                                              "gallery_title": ev.name})
+            write_toml(f, raw)
+        return {"link": link}
 
     def _set_app(self, slug: str, **values) -> Event:
         with self.lock:
@@ -445,8 +483,18 @@ class Studio:
         if kind not in ("start", "update"):
             raise StudioError("unknown message")
         ev = self.event(slug)
+        if not ev.gallery_link:  # the Hub may not have answered yet: one more try now
+            if ev.publish_backend == "hub" and secrets.has(hub.key_name(ev)):
+                self.refresh_gallery(slug)
+            elif ev.publish_backend == "hub" and hub.studio_linked():
+                self.ensure_gallery(slug)
+            ev = self.event(slug)
         if not ev.gallery_link:
-            raise StudioError("No gallery link yet. Check the Hub key (Edit → Advanced) and the internet.")
+            raise StudioError("The gallery isn't ready yet: check the internet and try again in a minute."
+                              if ev.publish_backend == "hub" and hub.studio_linked() else
+                              "No gallery yet: connect the app to the Hub (Setup → Gallery)."
+                              if ev.publish_backend == "hub" else
+                              "Add the gallery link to send the client (Edit → Advanced).")
         if not ev.client_mobile:
             raise StudioError("Add the client's mobile (Edit event) to send SMS.")
         logf = ev.root / "sms.log"
@@ -498,14 +546,29 @@ class Studio:
     def setup(self) -> dict:
         s = self.settings()
         looks = self.looks.all()
+        linked = hub.studio_linked()
         return {
             "camera": bool(s.get("camera_ok_at")),
             "look": any(not x["missing"] for x in looks),
-            "gallery": bool(s.get("gallery_default")),
+            "gallery": s.get("gallery_default") == "folder" or linked,
+            "hub_linked": linked,
             "sms": sms.configured() and bool(s.get("sms_test_ok_at")),
             "sms_key": sms.configured(), "owner_mobile": s.get("owner_mobile", ""),
             "gallery_default": s.get("gallery_default") or "hub", "sms_from": s.get("sms_from"),
         }
+
+    def save_hub_link(self, key: str) -> dict:
+        """Setup → Gallery: the one-time Hub connection (Levi). Checked with the Hub before it is kept."""
+        key = (key or "").strip()
+        if not re.fullmatch(hub.STUDIO_KEY_RE, key):
+            raise StudioError("That doesn't look like the LiveFrame connection key from the Hub (starts with lfs_).")
+        try:
+            hub.check_studio(self.settings()["hub_url"], key)
+        except hub.HubError as exc:
+            raise StudioError("The Hub didn't accept this key (or there's no internet): " + str(exc)) from exc
+        secrets.set(hub.STUDIO_KEY, key)
+        self.save_settings(gallery_default="hub", hub_linked_at=int(time.time()))
+        return self.setup()
 
     def save_sms_key(self, key: str) -> dict:
         try:
@@ -632,8 +695,9 @@ class Studio:
                 finally:
                     led.close()
                 done["sent"] += st.sent
-                if qe.publish_backend == "hub" and not qe.gallery_link:
+                if qe.publish_backend == "hub" and not qe.gallery_link and secrets.has(hub.key_name(qe)):
                     self.refresh_gallery(qe.slug)
+            self._create_missing_galleries()
             if ev is not None:
                 try:
                     if self.auto_notify(self.event(ev.slug)):
@@ -641,6 +705,16 @@ class Studio:
                 except (StudioError, ConfigError):
                     pass
         return done
+
+    def _create_missing_galleries(self) -> None:
+        """Events made while offline (or before the Hub answered) get their gallery as soon as possible."""
+        if not hub.studio_linked():
+            return
+        now = time.time()
+        for e in self.events():
+            if (e.get("backend") == "hub" and not e.get("hub_key") and e.get("status") in ("draft", "live", "paused")
+                    and now - self._gallery_try.get(e["slug"], 0) >= GALLERY_RETRY):
+                self.ensure_gallery(e["slug"])
 
     def start(self, interval: float = 1.5) -> None:
         def loop():

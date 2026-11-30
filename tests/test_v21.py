@@ -137,6 +137,10 @@ class TestV21(Base):
         self.assertTrue(self.st.test_sms("407 555 0199")["sms"])
         self.assertEqual(self.quo.sent[-1]["to"], ["+14075550199"])
         self.st.save_settings(gallery_default="hub")
+        self.assertFalse(self.st.setup()["gallery"])  # V2.1.1: Hub needs the one-time connection
+        self.st.save_settings(gallery_default="folder")
+        self.assertTrue(self.st.setup()["gallery"])
+        self.st.save_hub_link(test_app.STUDIO)
         self.assertTrue(self.st.setup()["gallery"])
 
     def test_old_whatsapp_events_still_load(self):
@@ -168,7 +172,8 @@ class TestV21Screen(test_app.TestScreen):
         code, img = self.call("/look-preview?signature=My_Logo.png&style=logo&orient=v&which=after")
         self.assertEqual((code, img[:2]), (200, b"\xff\xd8"))
         self.assertEqual(self.call("/look-preview?lut=..%2F..%2Fsettings.json")[0], 200)  # name only, ignored
-        code, body = self.call("/api/setup/gallery", {"gallery_default": "hub"})
+        code, body = self.call("/api/setup/hub-link", {"key": test_app.STUDIO})
+        self.assertEqual(code, 200, body)
         self.assertTrue(json.loads(body)["gallery"])
         code, body = self.call("/api/events", {"name": "Expo", "look": "mine", "client_mobile": "+1 407 555 0123"})
         self.assertEqual(code, 201, body)

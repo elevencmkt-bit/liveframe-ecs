@@ -160,6 +160,8 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                         raise StudioError("unknown gallery type")
                     studio.save_settings(gallery_default=g)
                     return self._json(studio.setup())
+                if parts == ["api", "setup", "hub-link"]:
+                    return self._json(studio.save_hub_link(str(body.get("key", ""))))
                 if parts == ["api", "setup", "sms-key"]:
                     return self._json(studio.save_sms_key(str(body.get("key", ""))))
                 if parts == ["api", "setup", "sms-test"]:
