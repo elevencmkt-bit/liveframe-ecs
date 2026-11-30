@@ -105,7 +105,15 @@
   .sl input { width: 100%; accent-color: var(--yellow); } .sl output { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
   .plist { display: grid; gap: 4px; } .plist .row { justify-content: space-between; font-size: 12.5px; flex-wrap: nowrap; align-items: flex-start; } .plist .row > span { flex: 1; min-width: 0; }
   .xbtn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px; } .xbtn:hover { color: var(--red); }
-  .active-preset { font-size: 12.5px; color: var(--soft); } .active-preset b { color: var(--yellow); font-weight: 600; }
+  .cover { margin: -16px -16px 12px; height: 168px; border-radius: 11px 11px 0 0; overflow: hidden; position: relative; display: grid; gap: 2px; background: var(--panel-2); }
+  .cover img { width: 100%; height: 100%; min-height: 0; object-fit: cover; display: block; background: var(--panel-2); }
+  .cover.n2 { grid-template-columns: 1fr 1fr; } .cover.n4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+  .cover.n3 { grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; } .cover.n3 img:first-child { grid-row: span 2; }
+  .cover.none { place-content: center; text-align: center; padding: 16px; background: linear-gradient(135deg, var(--panel-2), var(--bg)); border-bottom: 1px solid var(--line); }
+  .cover.none::before { content: ""; position: absolute; top: 12px; left: 12px; width: 18px; height: 18px; border-top: 2px solid var(--yellow); border-left: 2px solid var(--yellow); }
+  .cover.none b { font-size: 17px; letter-spacing: .06em; text-transform: uppercase; overflow-wrap: anywhere; } .cover.none span { font-size: 12px; color: var(--muted); }
+  .shuffle { position: absolute; top: 8px; right: 8px; background: rgba(11, 13, 16, .65); border: 1px solid rgba(255, 255, 255, .16); color: var(--ink); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .event:hover .shuffle, .shuffle:focus-visible { opacity: 1; } .shuffle:hover { border-color: var(--yellow); }
   @media (max-width: 1000px) { details.adv .grid { grid-template-columns: 1fr; } .drops, .pv { grid-template-columns: 1fr 1fr; } .work { grid-template-columns: 1fr; } .preview { position: static; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -177,12 +185,31 @@ async function renderEvents() {
     ${setupDone(su) ? '' : `<div class="banner">First time here? <a href="#/setup">Finish the setup</a> (camera, Look, gallery, SMS) — 4 short steps.</div>`}
     ${d.events.length ? `<div class="events">${d.events.map((e) => `
       <div class="card event" data-slug="${esc(e.slug)}">
+        ${coverHtml(e)}
         <div class="row"><b>${esc(e.name)}</b><span class="chip ${esc(e.status)}" style="margin-left:auto">${esc(e.status)}</span></div>
         <div class="muted small">${esc(e.client || '—')}${e.look_name ? ' · ' + esc(e.look_name) : ''} · ${e.backend === 'hub' ? 'Hub gallery' : 'Drive folder'}${e.created ? ' · ' + new Date(e.created * 1000).toLocaleDateString() : ''}</div>
         ${e.error ? `<div class="err small">${esc(e.error)}</div>` : `<div class="stats">${stat('Review', e.counters.review)}${stat('Queue', e.counters.queue)}${stat('Sent', e.counters.sent)}${stat('Rejected', e.counters.rejected)}</div>`}
       </div>`).join('')}</div>` : `<div class="empty" style="margin-top:16px">No events yet. Create one, connect the camera and press play.</div>`}`;
   $('#new').onclick = () => eventForm();
   document.querySelectorAll('.event').forEach((el) => (el.onclick = () => go('event', el.dataset.slug)));
+  wireShuffle();
+}
+// Card cover (V2.2.1): 3–4 approved / sent photos drawn once and kept on the Mac; Shuffle draws again.
+function coverHtml(e) {
+  const c = e.cover || [];
+  if (!c.length) return `<div class="cover none"><b>${esc(e.name)}</b><span>No approved photos yet</span></div>`;
+  const imgs = c.map((n) => `<img src="/cover/${esc(e.slug)}/${encodeURIComponent(n)}" alt="" loading="lazy" decoding="async">`).join('');
+  const sh = e.cover_pool > 1 ? `<button class="shuffle" data-shuffle="${esc(e.slug)}" title="Pick other photos for the cover">⤨ Shuffle cover</button>` : '';
+  return `<div class="cover n${c.length}">${imgs}${sh}</div>`;
+}
+function wireShuffle() {
+  document.querySelectorAll('[data-shuffle]').forEach((b) => (b.onclick = async (ev) => {
+    ev.stopPropagation();
+    const slug = b.dataset.shuffle, d = await act(`/api/events/${slug}/cover`, {}); if (!d) return;
+    const e = S.data.events.find((x) => x.slug === slug); if (!e) return;
+    Object.assign(e, d);
+    const card = b.closest('.event'); card.querySelector('.cover').outerHTML = coverHtml(e); wireShuffle();
+  }));
 }
 const stat = (k, v, hot) => `<div class="stat" ${hot ? 'style="box-shadow:0 0 0 1px var(--amber)"' : ''}><b>${v ?? 0}</b><span>${k}</span></div>`;
 
@@ -267,7 +294,7 @@ async function renderEvent() {
     <div id="banner"></div>
     <div class="tabs">
       ${['review', 'sent', 'rejected'].map((f) => `<button data-f="${f}" class="${S.folder === f ? 'on' : ''}">${f === 'review' ? 'To review' : f === 'sent' ? 'In gallery' : 'Rejected'}</button>`).join('')}
-      <span style="margin-left:auto" class="row"><span class="active-preset" id="act-preset"></span><button class="btn" id="approve-all" title="Approve every photo waiting for review">Approve all</button></span>
+      <span style="margin-left:auto" class="row"><button class="btn" id="approve-all" title="Approve every photo waiting for review">Approve all</button></span>
     </div>
     <div class="work"><div id="grid"></div><div class="card preview" id="preview"></div></div>`;
   $('#back').onclick = (e) => { e.preventDefault(); go('events'); };
@@ -280,8 +307,8 @@ async function renderEvent() {
   $('#recap-btn').onclick = () => recapDialog(music);
   $('#approve-all').onclick = async () => { const names = S.photos.map((p) => p.name); if (!names.length || !confirm(`Approve all ${names.length} photos?`)) return; await decide(names, 'approve'); };
   document.querySelectorAll('.tabs [data-f]').forEach((b) => (b.onclick = () => { S.folder = b.dataset.f; S.sel = 0; renderEvent(); }));
-  paintEvent(); paintActivePreset(); loadPhotos(true); loadSms();
-  loadAdjust().then(paintActivePreset).catch(() => {});
+  paintEvent(); loadPhotos(true); loadSms();
+  loadAdjust().then(paintPresets).catch(() => {});
 }
 
 async function loadSms() {
@@ -352,32 +379,32 @@ const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · 
 const editableFolder = () => S.folder === 'review' || S.folder === 'rejected';
 
 // ── quick fix (V2.2): Auto, sliders, presets ───────────────────
+// V2.2.1: every new photo opens as shot (sliders at 0, no preset). A preset (click or 1–9) applies to the
+// open photo only; nothing carries over to the next one.
 // Order on the Mac: adjustment → Look (LUT) → signature → size. The preview is small and not saved;
 // the photo itself is treated again from the camera original half a second after the last change.
 const SL = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['temperature', 'Temperature'], ['saturation', 'Saturation']];
-const Q = { name: null, adj: null, saved: null, preset: '', open: false, timer: null, pending: null, pvTimer: null, sliders: null, presets: [], active: '' };
+const Q = { name: null, adj: null, saved: null, preset: '', open: false, timer: null, pending: null, pvTimer: null, sliders: null, presets: [] };
 const U = [];  // undo stack: {type: 'decide', names, decision} | {type: 'adjust', name, prev, preset}
 const zeroAdj = () => Object.fromEntries(SL.map(([k]) => [k, 0]));
 const sameAdj = (a, b) => a && b && SL.every(([k]) => +a[k] === +b[k]);
 const fmtAdj = (k, v) => k === 'exposure' ? `${v > 0 ? '+' : ''}${(+v).toFixed(2)} EV` : `${v > 0 ? '+' : ''}${Math.round(v)}`;
-async function loadAdjust() { const d = await api('/api/adjust'); Q.sliders = d.sliders; Q.presets = d.presets; Q.active = d.active; }
-const activePreset = () => Q.presets.find((p) => p.id === Q.active);
-function paintActivePreset() {
-  const el = $('#act-preset'); if (!el) return;
-  const a = activePreset();
-  el.innerHTML = a ? `Preset on: <b>${esc(a.name)}</b> · new photos get it` : Q.sliders ? 'No preset · new photos come as shot' : '';
+async function loadAdjust() { const d = await api('/api/adjust'); Q.sliders = d.sliders; Q.presets = d.presets; }
+// the preset applied to the open photo (its name is kept with the photo and the sliders still match it)
+const onPhoto = (p) => !!Q.name && !!Q.adj && Q.preset === p.name && sameAdj(Q.adj, { ...zeroAdj(), ...p.adjust });
+function paintPresets() {
   const chips = $('#q-chips'); if (chips) chips.innerHTML = presetChips();
   const list = $('#q-plist'); if (list) list.innerHTML = presetList();
   wireChips();
 }
-const presetChips = () => Q.presets.map((p) => `<button class="pchip ${p.id === Q.active ? 'on' : ''}" data-pid="${esc(p.id)}" title="Apply to this photo and to the next ones (${p.key})"><kbd>${p.key}</kbd>${esc(p.name)}</button>`).join('')
-  + (Q.presets.length ? `<button class="pchip ${Q.active ? '' : 'on'}" data-pid="" title="New photos come as shot (0)"><kbd>0</kbd>Off</button>` : '<span class="small muted">No presets yet: adjust a photo and save it as a preset (E).</span>');
+const presetChips = () => Q.presets.map((p) => `<button class="pchip ${onPhoto(p) ? 'on' : ''}" data-pid="${esc(p.id)}" title="Apply to this photo (${p.key})"><kbd>${p.key}</kbd>${esc(p.name)}</button>`).join('')
+  || '<span class="small muted">No presets yet: adjust a photo and save it as a preset (E).</span>';
 const presetList = () => Q.presets.length ? Q.presets.map((p) => `<div class="row"><span><kbd>${p.key}</kbd> ${esc(p.name)} <span class="muted">· ${SL.filter(([k]) => +p.adjust[k]).map(([k, n]) => `${n} ${fmtAdj(k, p.adjust[k])}`).join(', ') || 'no change'}</span></span><button class="xbtn" data-del="${esc(p.id)}" title="Delete preset">✕</button></div>`).join('') : '<span class="small muted">No presets yet.</span>';
 function wireChips() {
-  document.querySelectorAll('#q-chips [data-pid]').forEach((b) => (b.onclick = () => (b.dataset.pid ? usePreset(Q.presets.find((p) => p.id === b.dataset.pid)) : presetOff())));
+  document.querySelectorAll('#q-chips [data-pid]').forEach((b) => (b.onclick = () => usePreset(Q.presets.find((p) => p.id === b.dataset.pid))));
   document.querySelectorAll('#q-plist [data-del]').forEach((b) => (b.onclick = async () => {
     const p = Q.presets.find((x) => x.id === b.dataset.del); if (!p || !confirm(`Delete the preset “${p.name}”?`)) return;
-    const d = await act(`/api/adjust/presets/${p.id}/delete`, {}); if (d) { Q.presets = d.presets; Q.active = d.active; paintActivePreset(); }
+    const d = await act(`/api/adjust/presets/${p.id}/delete`, {}); if (d) { Q.presets = d.presets; paintPresets(); }
   }));
 }
 
@@ -418,10 +445,10 @@ function paintPreview(force) {
     e.preventDefault(); const name = e.target.name.value.trim(); if (!name || !Q.adj) return;
     const d = await act('/api/adjust/presets', { name, adjust: Q.adj }); if (!d) return;
     const saved = d.presets.find((x) => x.name.toLowerCase() === name.toLowerCase());
-    const a = await act('/api/adjust/active', { id: saved.id }); Object.assign(Q, { presets: (a || d).presets, active: (a || d).active, preset: saved.name });
-    e.target.name.value = ''; paintActivePreset(); toast(`Saved as preset ${saved.key} · on for the next photos`);
+    Q.presets = d.presets;
+    e.target.name.value = ''; paintPresets(); toast(`Saved as preset ${saved.key} · press ${saved.key} to apply it to a photo`);
   };
-  paintActivePreset();
+  paintPresets();
   loadEdit(p.name);
 }
 async function loadEdit(name) {
@@ -430,13 +457,14 @@ async function loadEdit(name) {
     const d = await api(`/api/events/${S.slug}/edit?name=${encodeURIComponent(name)}`);
     if (S.photos[S.sel]?.name !== name) return;
     Q.name = name; Q.adj = { ...d.adjust }; Q.saved = { ...d.adjust }; Q.preset = d.preset;
-    paintSliders(); paintActivePreset();
+    paintSliders(); paintPresets();
   } catch (e) { const st = $('#q-state'); if (st) st.textContent = e.message; }
 }
 function paintSliders() {
   if (!Q.adj) return;
   for (const [k] of SL) { const r = document.querySelector(`#preview input[data-k="${k}"]`); if (r) { r.value = Q.adj[k]; $('#o-' + k).textContent = fmtAdj(k, Q.adj[k]); } }
   const st = $('#q-state'); if (st) st.textContent = sameAdj(Q.adj, zeroAdj()) ? 'As shot' : Q.preset ? `Preset: ${Q.preset}` : 'Adjusted';
+  document.querySelectorAll('#q-chips [data-pid]').forEach((b) => { const p = Q.presets.find((x) => x.id === b.dataset.pid); b.classList.toggle('on', !!p && onPhoto(p)); });
 }
 function togglePanel() { Q.open = !Q.open; const pn = $('#q-panel'); if (pn) pn.hidden = !Q.open; }
 function livePreview() {
@@ -479,15 +507,10 @@ async function autoAdjust() {
   const d = await act(`/api/events/${S.slug}/auto?name=${encodeURIComponent(name)}`);
   if (d && Q.name === name) setAdj(d.adjust, '', true);
 }
-async function usePreset(p) {
-  if (!p) return;
-  if (editableFolder() && Q.name) setAdj(p.adjust, p.name, true);
-  const d = await act('/api/adjust/active', { id: p.id }); if (d) { Q.presets = d.presets; Q.active = d.active; paintActivePreset(); }
-  toast(`Preset ${p.key} · ${p.name}: on for this photo and the next ones`);
-}
-async function presetOff() {
-  const d = await act('/api/adjust/active', { id: '' }); if (d) { Q.presets = d.presets; Q.active = d.active; paintActivePreset(); }
-  toast('Preset off: new photos come as shot');
+function usePreset(p) {
+  if (!p || !editableFolder() || !Q.name) return;
+  setAdj(p.adjust, p.name, true);
+  toast(`Preset ${p.key} · ${p.name} on this photo`);
 }
 
 async function decide(names, decision) {
@@ -532,7 +555,6 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'e' && cur && editableFolder()) togglePanel();
   else if (k === 'z') undo();
   else if (/^[1-9]$/.test(e.key)) usePreset(Q.presets[+e.key - 1]);
-  else if (e.key === '0' && Q.presets.length) presetOff();
   else return;
   if (range) t.blur();
 });

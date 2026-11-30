@@ -1,12 +1,19 @@
 # LiveFrame ECS
 
+## V2.2.1 · foto nova sem ajuste + capa nos eventos (30/11/2026)
+
+- **Toda foto nova abre como foi feita**: sliders em 0, sem Auto e sem preset. Ajuste de uma foto nunca passa para a próxima.
+- **Preset vale só para a foto aberta** (clique ou `1`–`9`). Acabou o "preset ativo" da 2.2.0 (e a tecla `0` / *Off*); o chip do preset fica marcado só enquanto a foto aberta estiver com ele. Os presets continuam salvos no Mac. Um `adjust_presets.json` da 2.2.0 com `"active"` é ignorado.
+- Foto aprovada com ajuste sai com o ajuste que recebeu. Look e assinatura continuam iguais para o evento todo.
+- **Capa nos cards de Events**: colagem de até 4 fotos aprovadas/enviadas (já com Look e assinatura), sorteadas uma vez e guardadas em `work/<evento>/cover.json` (a capa não muda ao reabrir). Botão *Shuffle cover* (aparece ao passar o mouse) sorteia de novo. Miniaturas de 360 px em cache (`work/<evento>/.thumbs`). Evento sem foto aprovada mostra uma capa neutra com o nome. Funciona nos eventos que já existem.
+
 ## V2.2 · Quick fix na revisão, com presets por local (30/11/2026)
 
 No painel da foto grande (To review / Rejected):
 - **✨ Auto**: um clique acerta exposição, balanço de branco e contraste (preenche os sliders, dá para ajustar depois).
 - **Adjust** (tecla `E`): Exposure, Contrast, Highlights, Shadows, Temperature, Saturation, com prévia na hora. **Reset** volta à foto como foi feita.
 - A foto é tratada de novo a partir do original da câmera meio segundo depois do último ajuste (mesmo nome, mesmo lugar na fila). Ordem: ajuste → Look (LUT) → assinatura → tamanho.
-- **Presets**: *Save as preset* com um nome ("Dark booth", "Bright aisle"…). Clique no preset ou tecla `1`–`9` aplica na foto e deixa o preset **ativo**: toda foto nova chega com ele até trocar ou desligar (`0` / *Off*). O preset ativo aparece sempre acima da grade. Ficam no Mac (`adjust_presets.json`) e servem para qualquer evento; até 9.
+- **Presets**: *Save as preset* com um nome ("Dark booth", "Bright aisle"…). Clique no preset ou tecla `1`–`9` aplica na foto aberta (desde a 2.2.1, só nela). Ficam no Mac (`adjust_presets.json`) e servem para qualquer evento; até 9.
 - Atalhos: `A` aprova, `R` rejeita, `E` ajustes, `Z` desfaz (ajuste, rejeição, ou aprovação nos primeiros 5 s — a foto aprovada espera 5 s antes de ir para a galeria).
 - Foto já aprovada não muda mais (o cliente pode já ter visto).
 

@@ -12,7 +12,8 @@ An adjustment is a small dict of slider values; all zero = the photo as the came
     saturation    -100 … +100
 
 Presets ("Dark booth", "Bright aisle"…) live in adjust_presets.json in the LiveFrame home, so they
-work for every event. The active preset is applied to every new photo until it is changed or off.
+work for every event. A preset is applied to the open photo only (V2.2.1): every new photo comes in
+as shot, with no adjustment, and nothing carries over to the next one.
 """
 from __future__ import annotations
 
@@ -145,7 +146,9 @@ def auto(img: Image.Image) -> dict:
 
 
 class Presets:
-    """adjust_presets.json: {"presets": [{"id", "name", "adjust"}], "active": id or ""} (no secrets)."""
+    """adjust_presets.json: {"presets": [{"id", "name", "adjust"}]} (no secrets).
+
+    Files from 2.2.0 may still carry an "active" key: it is ignored and dropped on the next save."""
 
     def __init__(self, home: Path):
         self.file = Path(home) / "adjust_presets.json"
@@ -157,10 +160,7 @@ class Presets:
         except (FileNotFoundError, ValueError):
             data = {}
         presets = [p for p in data.get("presets", []) if isinstance(p, dict) and p.get("id") and p.get("name")]
-        active = data.get("active") or ""
-        if active and not any(p["id"] == active for p in presets):
-            active = ""
-        return {"presets": presets, "active": active}
+        return {"presets": presets}
 
     def _write(self, data: dict) -> None:
         tmp = self.file.with_suffix(".tmp")
@@ -197,21 +197,5 @@ class Presets:
         with self.lock:
             d = self._read()
             d["presets"] = [p for p in d["presets"] if p["id"] != pid]
-            if d["active"] == pid:
-                d["active"] = ""
             self._write(d)
         return self.all()
-
-    def set_active(self, pid: str | None) -> dict:
-        with self.lock:
-            d = self._read()
-            if pid and not any(p["id"] == pid for p in d["presets"]):
-                raise AdjustError("unknown preset")
-            d["active"] = pid or ""
-            self._write(d)
-        return self.all()
-
-    def active(self) -> dict | None:
-        """The preset new photos get, or None."""
-        d = self.all()
-        return next((p for p in d["presets"] if p["id"] == d["active"]), None)

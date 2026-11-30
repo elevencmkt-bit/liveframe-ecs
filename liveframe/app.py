@@ -126,6 +126,9 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 3 and parts[0] == "thumb":
                     t = studio.thumbnail(parts[1], parts[2], int(q.get("s", 480)))
                     return self._file(t, "image/jpeg", cache=True) if t else self._json({"error": "not found"}, 404)
+                if len(parts) == 3 and parts[0] == "cover":
+                    t = studio.cover_thumb(parts[1], parts[2])
+                    return self._file(t, "image/jpeg", cache=True) if t else self._json({"error": "not found"}, 404)
                 if len(parts) == 3 and parts[0] == "photo":
                     p = studio.find_photo(parts[1], parts[2])
                     return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)
@@ -167,8 +170,6 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     return self._json(studio.adjust.save(str(body.get("name", "")), body.get("adjust") or {}))
                 if len(parts) == 5 and parts[:3] == ["api", "adjust", "presets"] and parts[4] == "delete":
                     return self._json(studio.adjust.delete(parts[3]))
-                if parts == ["api", "adjust", "active"]:
-                    return self._json(studio.adjust.set_active(str(body.get("id") or "")))
                 if parts == ["api", "setup", "gallery"]:
                     g = body.get("gallery_default") or "hub"
                     if g not in ("hub", "folder"):
@@ -206,6 +207,8 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                             raise StudioError("adjust must be an object")
                         return self._json(studio.adjust_photo(slug, str(body.get("name", "")), adj,
                                                               str(body.get("preset") or "")))
+                    if action == "cover":
+                        return self._json(studio.shuffle_cover(slug))
                     if action == "notify":
                         return self._json(studio.send_sms(slug, str(body.get("kind", "update"))))
                     if action == "recap":
