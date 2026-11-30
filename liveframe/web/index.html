@@ -42,7 +42,7 @@
   .stat b { display: block; font-size: 20px; } .stat span { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   form.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   label span { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
-  input[type=text], input[type=password], input[type=number], select { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  input[type=text], input[type=password], input[type=number], input[type=email], select { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
   input:focus, select:focus { outline: none; border-color: var(--yellow); }
   .full { grid-column: 1 / -1; }
   .err { color: var(--red); } .ok { color: var(--green); }
@@ -53,7 +53,7 @@
   .tabs button.on { background: var(--panel-2); color: var(--ink); }
   .grid-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
   .ph { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; outline: 2px solid transparent; }
-  .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ph img { width: 100%; height: 100%; object-fit: contain; display: block; }  /* V2.2.3: verticals whole, no crop */
   .ph.sel { outline-color: var(--yellow); }
   .ph .acts { position: absolute; inset: auto 6px 6px 6px; display: none; gap: 6px; justify-content: center; }
   .ph:hover .acts, .ph.sel .acts { display: flex; }
@@ -61,9 +61,12 @@
   .ph .acts .a { background: var(--green); color: #052e16; } .ph .acts .r { background: var(--red); color: #4c0519; }
   /* review box (V2.2.2): opens over the grid, big photo on the left, decisions and quick fix on the right */
   dialog.review { width: min(1480px, 96vw); height: min(940px, 94vh); max-width: none; max-height: none; padding: 0; overflow: hidden; }
-  #preview { display: grid; grid-template-columns: minmax(0, 1fr) 360px; height: 100%; }
-  .stage { position: relative; background: #000; overflow: hidden; display: grid; place-items: center; min-height: 0; cursor: zoom-in; user-select: none; }
-  .stage #big { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+  #preview { display: grid; grid-template-columns: minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr); height: 100%; }
+  .stage { position: relative; background: #000; overflow: hidden; display: grid; place-items: center; min-height: 0; height: 100%; cursor: zoom-in; user-select: none; }
+  .stage #big { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }  /* V2.2.3: the whole photo, vertical or horizontal */
+  .stage .before { position: absolute; right: 12px; top: 12px; background: rgba(11, 13, 16, .72); border: 1px solid rgba(255, 255, 255, .22); border-radius: 999px; padding: 3px 11px; font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); pointer-events: none; }
+  .stage.zoomed .before { display: none; }
+  .btn.on { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--yellow); }
   .stage.zoomed { cursor: zoom-out; } .stage.zoomed #big { visibility: hidden; }
   .stage #zoom { position: absolute; left: 0; top: 0; max-width: none; max-height: none; display: none; }
   .stage.zoomed #zoom { display: block; }
@@ -114,7 +117,7 @@
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .pchip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 12.5px; color: var(--soft); }
   .pchip kbd { margin-right: 4px; } .pchip.on { border-color: var(--yellow); color: var(--ink); box-shadow: 0 0 0 1px var(--yellow); }
-  .sl { display: grid; grid-template-columns: 92px minmax(0, 1fr) 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+  .sl { display: grid; grid-template-columns: 92px minmax(0, 1fr) 72px; gap: 8px; align-items: center; font-size: 12.5px; }
   .sl input { width: 100%; accent-color: var(--yellow); } .sl output { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
   .plist { display: grid; gap: 4px; } .plist .row { justify-content: space-between; font-size: 12.5px; flex-wrap: nowrap; align-items: flex-start; } .plist .row > span { flex: 1; min-width: 0; }
   .xbtn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px; } .xbtn:hover { color: var(--red); }
@@ -197,7 +200,7 @@ async function renderEvents() {
   const su = S.state?.setup || await api('/api/setup');
   $('#view').innerHTML = `
     <div class="row"><h1>Events</h1><button class="btn primary" id="new" style="margin-left:auto">+ New event</button></div>
-    ${setupDone(su) ? '' : `<div class="banner">First time here? <a href="#/setup">Finish the setup</a> (camera, Look, gallery, SMS) — 4 short steps.</div>`}
+    ${setupDone(su) ? '' : `<div class="banner">First time here? <a href="#/setup">Finish the setup</a> (camera, Look, gallery, notices) — 4 short steps.</div>`}
     ${d.events.length ? `<div class="events">${d.events.map((e) => `
       <div class="card event" data-slug="${esc(e.slug)}">
         ${coverHtml(e)}
@@ -247,7 +250,9 @@ async function eventForm(ev) {
         ${ev && !ev.look && ev.lut ? `<p class="muted small">This event uses ${esc(ev.lut)} / ${esc(ev.signature || 'no signature')} (from before Looks). Pick a Look to change it, or leave it as is.</p>` : ''}
         ${!ready.length ? `<p class="err small">No Look ready yet. <a href="#/looks" id="tolooks">Create one in Looks</a>.</p>` : ''}
       </div>
-      <label class="full"><span>Client mobile (SMS)</span><input type="text" name="client_mobile" value="${esc(ev?.client_mobile || '')}" placeholder="+1 407 555 0123"></label>
+      <label class="full"><span>Notify the client by</span><select name="notice_channel" id="chan">${[['sms', 'SMS'], ['email', 'Email'], ['both', 'SMS + Email']].map(([v, n]) => `<option value="${v}" ${(ev?.notice_channel || 'sms') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <label class="full smsf"><span>Client mobile (SMS)</span><input type="text" name="client_mobile" value="${esc(ev?.client_mobile || '')}" placeholder="+1 407 555 0123"></label>
+      <label class="full mailf"><span>Client email</span><input type="email" name="client_email" value="${esc(ev?.client_email || '')}" placeholder="name@company.com" autocomplete="off"></label>
       <details class="adv"><summary>Advanced</summary>
         <div class="grid">
           <label><span>Curation</span><select name="curation"><option value="review" ${ev?.curation !== 'all' ? 'selected' : ''}>Review — I approve each photo</option><option value="all" ${ev?.curation === 'all' ? 'selected' : ''}>All — publish everything</option></select></label>
@@ -264,11 +269,15 @@ async function eventForm(ev) {
   const f = $('#ef', dlg);
   const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn && !x.classList.contains('keyf') ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
   f.backend.onchange = sync; sync();
+  // V2.2.3: only the field the chosen channel needs (a hidden field keeps its value)
+  const syncChan = () => { const c = f.notice_channel.value; dlg.querySelector('.smsf').style.display = c === 'email' ? 'none' : ''; dlg.querySelector('.mailf').style.display = c === 'sms' ? 'none' : ''; f.client_email.required = c !== 'sms'; };
+  f.notice_channel.onchange = syncChan; syncChan();
   $('#tolooks', dlg)?.addEventListener('click', () => dlg.close());
   $('#cancel', dlg).onclick = () => dlg.close();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
+    if (body.notice_channel !== 'sms' && !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/.test(body.client_email.trim())) { $('#ferr', dlg).textContent = 'Client email: that doesn’t look like an email address.'; return; }
     try {
       const r = await api(ev ? `/api/events/${ev.slug}/edit` : '/api/events', body);
       dlg.close(); S.data = null; toast(ev ? 'Saved ✓' : 'Event created ✓'); go('event', r.slug);
@@ -295,7 +304,7 @@ async function renderEvent() {
     <div class="live-top" style="margin-top:14px">
       <div class="stats" id="stats"></div>
       <div class="card" style="min-width:320px;flex:1">
-        <div class="small muted">Client gallery ${ev.backend === 'hub' ? '(Hub)' : '(Drive)'} · SMS to ${ev.client_mobile ? esc(fmtPhone(ev.client_mobile)) : '<a href="#" id="addmob">add the client mobile</a>'}</div>
+        <div class="small muted">Client gallery ${ev.backend === 'hub' ? '(Hub)' : '(Drive)'} · ${noticeTo(ev)}</div>
         <div id="glink" class="small" style="word-break:break-all;margin:4px 0 10px"></div>
         <div class="row">
           <button class="btn" id="start-msg">Send gallery link</button>
@@ -303,7 +312,7 @@ async function renderEvent() {
           <button class="btn" id="recap-btn">Build recap</button>
         </div>
         <div id="qinfo" class="small muted" style="margin-top:8px"></div>
-        <details style="margin-top:8px"><summary class="small soft" style="cursor:pointer">SMS sent</summary><div id="smslog" style="margin-top:6px"></div></details>
+        <details style="margin-top:8px"><summary class="small soft" style="cursor:pointer">Messages sent (SMS and email)</summary><div id="smslog" style="margin-top:6px"></div></details>
       </div>
     </div>
     <div id="banner"></div>
@@ -314,7 +323,7 @@ async function renderEvent() {
     <div id="grid"></div>`;
   $('#back').onclick = (e) => { e.preventDefault(); go('events'); };
   $('#edit').onclick = () => eventForm(S.ev);
-  $('#addmob')?.addEventListener('click', (e) => { e.preventDefault(); eventForm(S.ev); });
+  document.querySelectorAll('.addmob').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); eventForm(S.ev); }));
   $('#play').onclick = async () => { const a = S.ev.status === 'live' ? 'pause' : 'play'; await act(`/api/events/${S.slug}/${a}`, {}); refreshEvent(); };
   $('#close').onclick = async () => { if (!confirm('Close this event? The camera stops feeding it. Anything in the queue still goes to the gallery.')) return; await act(`/api/events/${S.slug}/close`, {}); refreshEvent(); };
   $('#start-msg').onclick = () => sendMsg('start');
@@ -326,13 +335,19 @@ async function renderEvent() {
   loadAdjust().then(paintPresets).catch(() => {});
 }
 
+// V2.2.3: the client gets the notices by SMS, email or both (Edit event)
+const chans = (ev) => ev.notice_channel === 'both' ? ['sms', 'email'] : [ev.notice_channel || 'sms'];
+function noticeTo(ev) {
+  return chans(ev).map((c) => c === 'sms' ? `SMS to ${ev.client_mobile ? esc(fmtPhone(ev.client_mobile)) : '<a href="#" class="addmob">add the client mobile</a>'}`
+    : `Email to ${ev.client_email ? esc(ev.client_email) : '<a href="#" class="addmob">add the client email</a>'}`).join(' · ');
+}
 async function loadSms() {
   if (S.route !== 'event') return;
   try { const { log } = await api(`/api/events/${S.slug}/sms`); paintSms(log); } catch {}
 }
 function paintSms(log) {
   const el = $('#smslog'); if (!el) return;
-  el.innerHTML = log.length ? `<table class="log">${log.map((x) => `<tr><td>${new Date(x.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td><td>${esc(fmtPhone(x.to))}</td><td>${esc(x.kind)}${x.count ? ' · ' + x.count + (x.count > 1 ? ' photos' : ' photo') : ''}</td><td class="${x.status === 'failed' ? 'err' : 'ok'}">${esc(x.status)}${x.error ? ' — ' + esc(x.error) : ''}</td></tr>`).join('')}</table>` : '<span class="muted small">No SMS yet.</span>';
+  el.innerHTML = log.length ? `<table class="log">${log.map((x) => `<tr><td>${new Date(x.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td><td>${x.channel === 'email' ? 'Email' : 'SMS'}</td><td>${esc(x.channel === 'email' ? x.to : fmtPhone(x.to))}</td><td>${esc(x.kind)}${x.count ? ' · ' + x.count + (x.count > 1 ? ' photos' : ' photo') : ''}</td><td class="${x.status === 'failed' ? 'err' : 'ok'}">${esc(x.status)}${x.error ? ' — ' + esc(x.error) : ''}</td></tr>`).join('')}</table>` : '<span class="muted small">No messages yet.</span>';
 }
 
 function paintEvent() {
@@ -349,9 +364,17 @@ function paintEvent() {
   const warn = [];
   if (c.raw) warn.push(`RAW received: set the camera to RAW &amp; JPEG, send JPEG only. (${c.raw} RAW file${c.raw > 1 ? 's' : ''} ignored)`);
   if (ev.backend === 'hub' && !ev.hub_key) warn.push(S.state?.setup?.hub_linked ? 'Creating the gallery in the Hub (needs internet). Photos wait in the queue until it is ready.' : 'Gallery not connected: <a href="#/setup">Setup → Gallery</a> → connect the app to the Hub. Photos wait in the queue until then.');
-  if (!ev.sms_ready) warn.push('SMS is not connected yet: <a href="#/setup">Setup → SMS</a>.');
-  else if (!ev.client_mobile) warn.push('No client mobile: the hourly SMS is off. Edit the event to add it.');
-  $('#banner').innerHTML = warn.map((w) => `<div class="banner">${w}</div>`).join('') + (ev.sms_ready && ev.client_mobile && ev.status === 'live' ? '<p class="muted small" style="margin:10px 0 0">The client gets an SMS every hour when there are new photos.</p>' : '');
+  const ch = chans(ev), smsOk = ch.includes('sms') && ev.sms_ready && ev.client_mobile, mailOk = ch.includes('email') && ev.email_ready && ev.client_email;
+  if (ch.includes('sms')) {
+    if (!ev.sms_ready) warn.push('SMS is not connected yet: <a href="#/setup">Setup → Notices</a>.');
+    else if (!ev.client_mobile) warn.push('No client mobile: the hourly SMS is off. Edit the event to add it.');
+  }
+  if (ch.includes('email')) {
+    if (!ev.email_ready) warn.push('Email goes out through the Hub: connect the app first (<a href="#/setup">Setup → Gallery</a>).');
+    else if (!ev.client_email) warn.push('No client email: the hourly email is off. Edit the event to add it.');
+  }
+  const how = smsOk && mailOk ? 'an SMS and an email' : smsOk ? 'an SMS' : mailOk ? 'an email' : '';
+  $('#banner').innerHTML = warn.map((w) => `<div class="banner">${w}</div>`).join('') + (how && ev.status === 'live' ? `<p class="muted small" style="margin:10px 0 0">The client gets ${how} every hour when there are new photos.</p>` : '');
 }
 
 async function refreshEvent() { if (S.route !== 'event') return; try { S.ev = await api(`/api/events/${S.slug}`); paintEvent(); } catch {} }
@@ -425,7 +448,23 @@ function toggleZoom(e) {
   z.dataset.src = src; z.src = src;
 }
 
-const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · ${S.folder !== 'sent' ? '<kbd>A</kbd> approve · ' : ''}${S.folder === 'review' ? '<kbd>R</kbd> reject · ' : ''}<kbd>F</kbd> 100% · ${S.folder !== 'sent' ? '<kbd>E</kbd> adjust · <kbd>1</kbd>–<kbd>9</kbd> preset · <kbd>Z</kbd> undo · ' : ''}<kbd>Esc</kbd> close</div>`;
+const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · ${S.folder !== 'sent' ? '<kbd>A</kbd> approve · ' : ''}${S.folder === 'review' ? '<kbd>R</kbd> reject · ' : ''}<kbd>F</kbd> 100% · <kbd>B</kbd> before/after (hold) · ${S.folder !== 'sent' ? '<kbd>E</kbd> adjust · <kbd>1</kbd>–<kbd>9</kbd> preset · <kbd>Z</kbd> undo · ' : ''}<kbd>Esc</kbd> close</div>`;
+// ── Before / After (V2.2.3): the camera original without adjustment and without the Look, only to look at.
+// The button pins it; holding B peeks while the key is down. Changing photo goes back to the treated one.
+const BA = { pinned: false, hold: false };
+const showingBefore = () => BA.pinned || BA.hold;
+function paintBA() {
+  const big = $('#big'), p = S.photos[S.sel]; if (!big || !p) return;
+  const on = showingBefore(), before = `/before/${S.slug}/${encodeURIComponent(p.name)}`;
+  const want = on ? before : big.dataset.after || big.src;
+  if (big.getAttribute('src') !== want) {
+    big.onerror = on ? () => { if (showingBefore()) { BA.pinned = BA.hold = false; paintBA(); toast('The camera original of this photo is not on this Mac.', 4000); } } : null;
+    big.src = want;
+  }
+  $('#bbadge').hidden = !on;
+  $('#ba')?.classList.toggle('on', BA.pinned);
+}
+document.addEventListener('keyup', (e) => { if (e.key.toLowerCase() === 'b' && BA.hold) { BA.hold = false; paintBA(); } });
 const editableFolder = () => S.folder === 'review' || S.folder === 'rejected';
 
 // ── quick fix (V2.2): Auto, sliders, presets ───────────────────
@@ -438,7 +477,15 @@ const Q = { name: null, adj: null, saved: null, preset: '', open: false, timer: 
 const U = [];  // undo stack: {type: 'decide', names, decision} | {type: 'adjust', name, prev, preset}
 const zeroAdj = () => Object.fromEntries(SL.map(([k]) => [k, 0]));
 const sameAdj = (a, b) => a && b && SL.every(([k]) => +a[k] === +b[k]);
-const fmtAdj = (k, v) => k === 'exposure' ? `${v > 0 ? '+' : ''}${(+v).toFixed(2)} EV` : `${v > 0 ? '+' : ''}${Math.round(v)}`;
+// V2.2.3 finer sliders: every slider runs -100…+100 in steps of 1 on a curve that is gentle near 0
+// (value = max × sign × |pos/100|², e.g. Contrast +10 → 1, Exposure +10 → +0.02 EV). The value saved is the
+// real one, so presets made before keep exactly their strength (the slider shows the nearest position).
+const SLIDER_CURVE = 2;
+const smax = (k) => Math.abs(Q.sliders?.[k]?.[1] || (k === 'exposure' ? 2 : 100));
+const toVal = (k, pos) => { const v = Math.sign(pos) * smax(k) * Math.pow(Math.min(100, Math.abs(pos)) / 100, SLIDER_CURVE); return (k === 'exposure' ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100) || 0; };
+const toPos = (k, v) => Math.sign(+v) * Math.round(100 * Math.pow(Math.min(1, Math.abs(+v) / smax(k)), 1 / SLIDER_CURVE)) || 0;
+const sgn = (n) => `${n > 0 ? '+' : ''}${n}`;
+const fmtAdj = (k, v) => k === 'exposure' ? `${sgn(+(+v).toFixed(2))} EV` : sgn(toPos(k, v));
 async function loadAdjust() { const d = await api('/api/adjust'); Q.sliders = d.sliders; Q.presets = d.presets; }
 // the preset applied to the open photo (its name is kept with the photo and the sliders still match it)
 const onPhoto = (p) => !!Q.name && !!Q.adj && Q.preset === p.name && sameAdj(Q.adj, { ...zeroAdj(), ...p.adjust });
@@ -466,17 +513,18 @@ function paintPreview(force) {
   box.dataset.name = p.name; box.dataset.folder = S.folder;
   const ed = editableFolder();
   const btns = S.folder === 'review' ? `<button class="btn green" id="pa">✓ Approve</button><button class="btn red" id="pr">✕ Reject</button>` : S.folder === 'rejected' ? `<button class="btn green" id="pa">✓ Approve after all</button>` : '';
-  box.innerHTML = `<div class="stage" id="stage" title="Click to see 100% (focus check)"><img id="big" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1600&v=${p.v || 0}" alt="" draggable="false"><img id="zoom" alt="" draggable="false"><span class="zlabel" id="zlabel" hidden></span>
+  box.innerHTML = `<div class="stage" id="stage" title="Click to see 100% (focus check)"><img id="big" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1600&v=${p.v || 0}" alt="" draggable="false"><img id="zoom" alt="" draggable="false"><span class="zlabel" id="zlabel" hidden></span><span class="before" id="bbadge" hidden>Before</span>
       <button class="arrow l" id="prev" title="Previous (←)">‹</button><button class="arrow r" id="next" title="Next (→)">›</button></div>
     <div class="side">
     <div class="head"><span class="small soft" id="rv-count"></span><button class="btn x" id="rv-x" title="Close (Esc)">✕</button></div>
     <div class="small soft" style="word-break:break-all">${esc(p.name)}</div>
     ${btns ? `<div class="dec">${btns}</div>` : ''}
+    <div class="row"><button class="btn" id="ba" title="Camera original, no adjustment and no Look (hold B to peek)">Before / After</button><span class="small muted">Only to compare: nothing changes.</span></div>
     ${ed ? `<div class="qf">
       <div class="row"><button class="btn" id="q-auto" title="Exposure, white balance and contrast in one click">✨ Auto</button><button class="btn" id="q-open" title="Adjust (E)">Adjust</button><button class="btn" id="q-reset" title="Back to the photo as shot">Reset</button><span class="small muted" id="q-state" style="margin-left:auto"></span></div>
       <div class="chips" id="q-chips"></div>
       <div id="q-panel" ${Q.open ? '' : 'hidden'}>
-        <div style="display:grid;gap:6px">${SL.map(([k, n]) => { const r = Q.sliders?.[k] || [-100, 100, 1]; return `<label class="sl"><span>${n}</span><input type="range" data-k="${k}" min="${r[0]}" max="${r[1]}" step="${r[2]}" value="0"><output id="o-${k}">0</output></label>`; }).join('')}</div>
+        <div style="display:grid;gap:6px">${SL.map(([k, n]) => `<label class="sl" title="Arrows: 1 step · Shift+arrows: 10 · double-click: back to 0"><span>${n}</span><input type="range" data-k="${k}" min="-100" max="100" step="1" value="0"><output id="o-${k}">0</output></label>`).join('')}</div>
         <form class="row" id="q-save" style="margin-top:10px"><input type="text" name="name" placeholder="Preset name, e.g. Dark booth" maxlength="40" style="flex:1;min-width:0"><button class="btn">Save as preset</button></form>
         <div class="small muted" style="margin:10px 0 4px">Presets (saved on this Mac, for every event)</div>
         <div class="plist" id="q-plist"></div>
@@ -492,14 +540,27 @@ function paintPreview(force) {
   $('#stage').onclick = toggleZoom;
   paintCount();
   document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' });
-  Q.name = null;
+  Q.name = null; Q.adj = null; Q.saved = null; Q.preset = '';  // nothing from the previous photo shows on this one
+  BA.pinned = false; BA.hold = false;                           // back to the treated photo
+  $('#big').dataset.after = $('#big').getAttribute('src');
+  $('#ba').onclick = (e) => { e.currentTarget.blur(); BA.pinned = !BA.pinned; paintBA(); };
+  paintBA();
   if (!ed) return;
   $('#q-auto').onclick = autoAdjust;
   $('#q-open').onclick = togglePanel;
   $('#q-reset').onclick = () => setAdj(zeroAdj(), '', true);
   box.querySelectorAll('input[type=range]').forEach((r) => {
-    r.oninput = () => { if (!Q.name) return; Q.adj[r.dataset.k] = +r.value; Q.preset = ''; $('#o-' + r.dataset.k).textContent = fmtAdj(r.dataset.k, r.value); livePreview(); };
-    r.onchange = () => { scheduleCommit(); r.blur(); };
+    const k = r.dataset.k;
+    r.oninput = () => { if (!Q.name) return; Q.adj[k] = toVal(k, +r.value); Q.preset = ''; livePreview(); };
+    r.onchange = () => scheduleCommit();  // keeps the focus: arrows go on moving this slider
+    r.onkeydown = (e) => {  // Shift+arrows = 10 steps (plain arrows: 1 step, the browser does it)
+      if (!e.shiftKey || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      r.value = Math.max(-100, Math.min(100, +r.value + (/Up|Right/.test(e.key) ? 10 : -10)));
+      r.oninput(); scheduleCommit();
+    };
+    r.ondblclick = () => { if (!Q.name) return; r.value = 0; Q.adj[k] = 0; Q.preset = ''; livePreview(); scheduleCommit(); };
+    r.onpointerup = () => r.blur();  // after a drag, the letter shortcuts work again
   });
   $('#q-save').onsubmit = async (e) => {
     e.preventDefault(); const name = e.target.name.value.trim(); if (!name || !Q.adj) return;
@@ -516,13 +577,13 @@ async function loadEdit(name) {
     if (!Q.sliders) await loadAdjust();
     const d = await api(`/api/events/${S.slug}/edit?name=${encodeURIComponent(name)}`);
     if (S.photos[S.sel]?.name !== name) return;
-    Q.name = name; Q.adj = { ...d.adjust }; Q.saved = { ...d.adjust }; Q.preset = d.preset;
+    Q.name = name; Q.adj = { ...zeroAdj(), ...d.adjust }; Q.saved = { ...Q.adj }; Q.preset = sameAdj(Q.adj, zeroAdj()) ? '' : d.preset;
     paintSliders(); paintPresets();
   } catch (e) { const st = $('#q-state'); if (st) st.textContent = e.message; }
 }
 function paintSliders() {
-  if (!Q.adj) return;
-  for (const [k] of SL) { const r = document.querySelector(`#preview input[data-k="${k}"]`); if (r) { r.value = Q.adj[k]; $('#o-' + k).textContent = fmtAdj(k, Q.adj[k]); } }
+  if (!Q.adj || !Q.name) return;
+  for (const [k] of SL) { const r = document.querySelector(`#preview input[data-k="${k}"]`); if (r) { if (document.activeElement !== r || toVal(k, +r.value) !== +Q.adj[k]) r.value = toPos(k, Q.adj[k]); const o = $('#o-' + k); o.textContent = fmtAdj(k, Q.adj[k]); o.title = k === 'exposure' ? '' : `${+Q.adj[k]}`; } }
   const st = $('#q-state'); if (st) st.textContent = sameAdj(Q.adj, zeroAdj()) ? 'As shot' : Q.preset ? `Preset: ${Q.preset}` : 'Adjusted';
   document.querySelectorAll('#q-chips [data-pid]').forEach((b) => { const p = Q.presets.find((x) => x.id === b.dataset.pid); b.classList.toggle('on', !!p && onPhoto(p)); });
 }
@@ -533,7 +594,7 @@ function livePreview() {
   const name = Q.name, q = new URLSearchParams(Q.adj);
   Q.pvTimer = setTimeout(() => {
     const im = new Image();
-    im.onload = () => { const big = $('#big'); if (big && Q.name === name) big.src = im.src; };
+    im.onload = () => { const big = $('#big'); if (big && Q.name === name) { big.dataset.after = im.src; if (!showingBefore()) big.src = im.src; } };
     im.src = `/adjust-preview/${S.slug}/${encodeURIComponent(name)}?${q}`;
   }, 60);
 }
@@ -612,6 +673,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
   else if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
   else if (k === 'f' && cur && $('#rv').open) toggleZoom();
+  else if (k === 'b' && cur && $('#rv').open) { if (!e.repeat) { BA.hold = true; paintBA(); } }
   else if (k === 'a' && cur && S.folder !== 'sent') decide([cur.name], 'approve');
   else if ((k === 'r' || k === 'x') && cur && S.folder === 'review') decide([cur.name], 'reject');
   else if (k === 'e' && cur && editableFolder()) togglePanel();
@@ -630,12 +692,15 @@ async function act(path, body) { try { return await api(path, body); } catch (e)
 
 async function sendMsg(kind) {
   const what = kind === 'start' ? 'the gallery link' : 'an update with the new photos';
-  if (!S.ev.client_mobile) { toast('Add the client mobile first (Edit).', 4000); return; }
-  if (!confirm(`Send ${what} by SMS to ${S.ev.client_mobile}?`)) return;
+  const ev = S.ev, ch = chans(ev);
+  const to = ch.map((c) => c === 'sms' ? (ev.client_mobile ? `SMS to ${fmtPhone(ev.client_mobile)}` : '') : (ev.client_email ? `email to ${ev.client_email}` : '')).filter(Boolean);
+  if (!to.length || (ch.includes('email') && !ev.client_email)) { toast(`Add the client ${ch.includes('email') ? 'email' : 'mobile'} first (Edit).`, 4000); return; }
+  if (!confirm(`Send ${what} by ${to.join(' and ')}?`)) return;
   const r = await act(`/api/events/${S.slug}/notify`, { kind });
   if (!r) { loadSms(); return; }
-  if (!r.sent) { toast('No new photos in the gallery since the last SMS.'); return; }
-  toast(kind === 'start' ? 'Gallery link sent by SMS ✓' : `Update sent by SMS ✓ (${r.count} new)`, 3500);
+  if (!r.sent) { toast('No new photos in the gallery since the last message.'); return; }
+  const by = r.channels.map((c) => (c === 'sms' ? 'SMS' : 'email')).join(' + ');
+  toast((kind === 'start' ? `Gallery link sent by ${by} ✓` : `Update sent by ${by} ✓ (${r.count} new)`) + (r.errors?.length ? ` · ${r.errors.join(' · ')}` : ''), r.errors?.length ? 6000 : 3500);
   paintSms(r.log); refreshEvent();
 }
 
@@ -767,11 +832,14 @@ async function renderSetup() {
           <div class="row" style="margin-top:8px"><button class="btn" id="galok">Use this</button></div>
         </details>
       </div>
-      <div class="card step"><h2><span class="num" id="n-sms">4</span>SMS</h2>
+      <div class="card step"><h2><span class="num" id="n-sms">4</span>Notices (SMS and email)</h2>
         <p class="soft small">Client messages go out by SMS from ${esc(fmtPhone(su.sms_from))} (Quo). Paste the Quo API key once (Quo → Settings → API); it is kept in the Mac's Keychain.</p>
         <div class="row"><input type="password" id="qkey" autocomplete="off" placeholder="${su.sms_key ? 'Key saved ✓ — paste only to replace' : 'Quo API key'}" style="max-width:360px"><button class="btn" id="savekey">Save key</button></div>
         <div class="row" style="margin-top:10px"><input type="text" id="mymob" value="${esc(su.owner_mobile)}" placeholder="Your mobile, +1 407 555 0123" style="max-width:360px"><button class="btn primary" id="testsms">Send test SMS</button></div>
         <p class="small" id="smsstate"></p>
+        <p class="soft small" style="margin-top:14px">Email (optional, per event): the Hub sends it with the studio's address, so there is nothing to paste here. It needs the Hub connection (step 3).</p>
+        <div class="row"><button class="btn" id="testmail" ${su.email_ready ? '' : 'disabled title="Connect the app to the Hub first (step 3)"'}>Send test email</button></div>
+        <p class="small" id="mailstate">${su.email_test_ok_at ? `<span class="ok">✓ Test email sent${su.email_test_to ? ' to ' + esc(su.email_test_to) : ''}.</span>` : ''}</p>
       </div>
       <details class="card"><summary class="soft" style="cursor:pointer">Advanced</summary>
         <form class="grid" id="sf" style="margin-top:12px">
@@ -791,6 +859,7 @@ async function renderSetup() {
   $('#hublink').onclick = async () => { const k = $('#hkey').value.trim(); if (!k) return; $('#hubstate').innerHTML = '<span class="muted">Checking with the Hub…</span>'; try { const r = await api('/api/setup/hub-link', { key: k }); $('#hkey').value = ''; $('#hkey').placeholder = 'Connected ✓ — paste only to replace'; paintSetupChecks(r); $('#hubstate').innerHTML = '<span class="ok">✓ Connected to the Hub.</span>'; } catch (e) { $('#hubstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
   $('#savekey').onclick = async () => { const k = $('#qkey').value.trim(); if (!k) return; const r = await act('/api/setup/sms-key', { key: k }); if (r) { $('#qkey').value = ''; $('#qkey').placeholder = 'Key saved ✓ — paste only to replace'; paintSetupChecks(r); toast('Key saved in the Keychain ✓'); } };
   $('#testsms').onclick = async () => { $('#smsstate').innerHTML = '<span class="muted">Sending…</span>'; try { const r = await api('/api/setup/sms-test', { mobile: $('#mymob').value }); paintSetupChecks(r); $('#smsstate').innerHTML = '<span class="ok">✓ Test SMS sent. Check your phone.</span>'; } catch (e) { $('#smsstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
+  $('#testmail').onclick = async () => { $('#mailstate').innerHTML = '<span class="muted">Sending…</span>'; try { const r = await api('/api/setup/email-test', {}); paintSetupChecks(r); $('#mailstate').innerHTML = `<span class="ok">✓ Test email sent${r.email_test_to ? ' to ' + esc(r.email_test_to) : ''}. Check the inbox.</span>`; } catch (e) { $('#mailstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
   $('#sf').onsubmit = async (e) => { e.preventDefault(); await act('/api/settings', Object.fromEntries(new FormData(e.target))); $('#sok').textContent = 'Saved ✓'; };
 }
 function fmtPhone(p) { const d = String(p || '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}` : p; }

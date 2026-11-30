@@ -75,8 +75,10 @@ def send(to: str, text: str, sender: str = STUDIO_NUMBER, api_url: str | None = 
 
 # log (one JSON line per SMS, inside the event's folder) ---------------------------------
 def log_entry(log_file: Path, to: str, kind: str, status: str, error: str = "",
-              count: int = 0, at: float | None = None) -> dict:
-    entry = {"at": time.time() if at is None else at, "to": normalize_mobile(to) or to, "kind": kind,
+              count: int = 0, at: float | None = None, channel: str = "sms") -> dict:
+    """One line per notice; V2.2.3 also logs the emails here (channel "email") so the screen shows both."""
+    entry = {"at": time.time() if at is None else at, "channel": channel,
+             "to": (normalize_mobile(to) or to) if channel == "sms" else to, "kind": kind,
              "status": status, "count": count, "error": error[:300]}
     log_file.parent.mkdir(parents=True, exist_ok=True)
     with open(log_file, "a", encoding="utf-8") as fh:

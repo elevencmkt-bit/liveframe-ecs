@@ -27,7 +27,10 @@ from pathlib import Path
 
 from PIL import Image, ImageEnhance, ImageOps, ImageStat
 
-SLIDERS = {  # name: (min, max, step)
+# name: (min, max, step) of the stored value. V2.2.3: the screen moves each slider from -100 to +100 in steps
+# of 1 on a curve that is gentle near 0 (see SLIDER_CURVE in web/index.html); the value it stores is finer
+# than this step, so presets saved before keep exactly the strength they had.
+SLIDERS = {
     "exposure": (-2.0, 2.0, 0.05),
     "contrast": (-100, 100, 1),
     "highlights": (-100, 100, 1),
@@ -56,7 +59,9 @@ def clean(values: dict | None) -> dict:
         if not math.isfinite(v):
             v = 0.0
         v = min(hi, max(lo, v))
-        out[k] = round(v, 2) if isinstance(step, float) else int(round(v))
+        # V2.2.3: finer values (the screen's slider curve gives small steps near 0); whole numbers stay ints
+        v = round(v, 3) if isinstance(step, float) else round(v, 2)
+        out[k] = int(v) if v == int(v) else v
     return out
 
 

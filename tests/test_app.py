@@ -32,6 +32,8 @@ class FakeHub:
         self.lose_next_response = False
         self.events: dict[str, dict] = {}   # V2.1.1: galleries made by the app (event id → request)
         self.down = False                   # the Hub can't be reached / answers 503
+        self.emails: list[dict] = []        # V2.2.3: client emails the Hub was asked to send
+        self.email_fail = False
         hub = self
 
         class H(BaseHTTPRequestHandler):
@@ -60,6 +62,20 @@ class FakeHub:
             def do_POST(self):
                 if hub.down:
                     return self._out(503, {"error": "down"})
+                if self.path == "/api/liveframe/notify":  # V2.2.3: the Hub emails the client
+                    auth = self.headers.get("authorization")
+                    body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+                    if body.get("kind") == "test":
+                        if auth != f"Bearer {STUDIO}":
+                            return self._out(401, {"error": "invalid key"})
+                        hub.emails.append({**body, "to": "levi@studio.test", "auth": "studio"})
+                        return self._out(200, {"sent": True, "to": "levi@studio.test"})
+                    if auth not in (f"Bearer {KEY}", f"Bearer {STUDIO}"):
+                        return self._out(401, {"error": "invalid key"})
+                    if hub.email_fail:
+                        return self._out(200, {"sent": False, "reason": "Email is not configured in the Hub"})
+                    hub.emails.append({**body, "auth": "gallery" if auth == f"Bearer {KEY}" else "studio"})
+                    return self._out(200, {"sent": True})
                 if self.path == "/api/liveframe/event":
                     if self.headers.get("authorization") != f"Bearer {STUDIO}":
                         return self._out(401, {"error": "invalid key"})

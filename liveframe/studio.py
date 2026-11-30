@@ -32,7 +32,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from . import __version__, adjust, hub, notify, pipeline, recap, secrets, sms
-from .config import DEFAULT_HUB_URL, ConfigError, Event, load_event, normalize_mobile
+from .config import CHANNELS, DEFAULT_HUB_URL, ConfigError, Event, load_event, normalize_email, normalize_mobile
 from .looks import LookError, Looks
 from .state import Ledger, sha1_of
 from .treat import render, treat_photo
@@ -142,7 +142,8 @@ class Studio:
         with self.lock:
             s = self.settings()
             allowed = {"hub_url", "ftp_port", "tether_folder", "active", "camera_ok_at", "gallery_default",
-                       "owner_mobile", "sms_test_ok_at", "install_id", "hub_linked_at"}
+                       "owner_mobile", "sms_test_ok_at", "install_id", "hub_linked_at",
+                       "email_test_ok_at", "email_test_to"}
             s.update({k: v for k, v in changes.items() if k in allowed})
             tmp = self.settings_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(s, indent=2))
@@ -228,6 +229,8 @@ class Studio:
         return {"slug": ev.slug, "name": ev.name, "client": ev.client, "status": self.status_of(ev),
                 "created": app.get("created", 0), "backend": ev.publish_backend,
                 "gallery_link": ev.gallery_link, "client_mobile": ev.client_mobile,
+                "client_email": ev.client_email, "notice_channel": ev.notice_channel,
+                "email_ready": self.email_ready(ev),
                 "target": ev.publish_target if ev.publish_backend != "hub" else "",
                 "curation": ev.curation, "long_edge": ev.long_edge,
                 "look": app.get("look", ""), "look_name": app.get("look_name", ""),
@@ -314,6 +317,15 @@ class Studio:
             mobile = normalize_mobile(raw_mobile)
             if raw_mobile and not mobile:
                 raise StudioError("Client mobile: use the country code, e.g. +1 407 555 0123.")
+            channel = str(data.get("notice_channel") or (old.notice_channel if old else "") or "sms")
+            if channel not in CHANNELS:
+                raise StudioError("Unknown way to notify the client.")
+            raw_email = str(data.get("client_email", old.client_email if old else "")).strip()
+            email = normalize_email(raw_email)
+            if raw_email and not email:
+                raise StudioError("Client email: that doesn't look like an email address (name@example.com).")
+            if channel != "sms" and not email:
+                raise StudioError("Add the client's email, or choose SMS to notify the client.")
             key = str(data.get("hub_key", "")).strip()
             if key and not re.fullmatch(r"lf_[A-Za-z0-9_-]{20,80}", key):
                 raise StudioError("That doesn't look like a LiveFrame key from the Hub (starts with lf_).")
@@ -339,7 +351,7 @@ class Studio:
                 "publish": {"backend": backend, "hub_url": self.settings()["hub_url"], "hub_key_ref": slug,
                             "target": target if backend != "hub" else "",
                             "gallery_link": gallery_link},
-                "notice": {"client_mobile": mobile},
+                "notice": {"client_mobile": mobile, "client_email": email, "channel": channel},
                 "app": app,
             })
             try:
@@ -619,6 +631,16 @@ class Studio:
         finally:
             led.close()
 
+    def before_photo(self, slug: str, name: str) -> Path | None:
+        """V2.2.3 Before / After: the camera original (no adjustment, no Look, no signature), screen size.
+        Only to look at; it never changes what gets approved. None when the original isn't on this Mac."""
+        if self.find_photo(slug, name) is None:
+            return None
+        try:
+            return self._small_original(self.event(slug), name)
+        except StudioError:
+            return None
+
     def _editable(self, ev: Event, name: str) -> Path:
         if not re.fullmatch(NAME_RE, name or ""):
             raise StudioError("unknown photo")
@@ -708,9 +730,18 @@ class Studio:
     def sms_log(self, slug: str, limit: int = 50) -> list[dict]:
         return sms.read_log(self.event(slug).root / "sms.log", limit)
 
+    def email_ready(self, ev: Event) -> bool:
+        """Email goes out through the Hub: the event's gallery key or the app's Hub connection."""
+        return (ev.publish_backend == "hub" and secrets.has(hub.key_name(ev))) or hub.studio_linked()
+
+    def _channels(self, ev: Event) -> list[str]:
+        return ["sms", "email"] if ev.notice_channel == "both" else [ev.notice_channel or "sms"]
+
     def send_sms(self, slug: str, kind: str = "update", auto: bool = False) -> dict:
-        """kind = start (gallery link, at the beginning) | update (+N new photos since the last notice).
-        Returns {"count", "message", "sent", "log"}; count 0 + sent False = nothing new to tell."""
+        """Client notice by the event's channel(s) (V2.2.3: SMS, email or both; name kept from V2.1).
+        kind = start (gallery link, at the beginning) | update (+N new photos since the last notice).
+        Returns {"count", "message", "sent", "log", "channels"}; count 0 + sent False = nothing new to tell.
+        Sent when at least one channel went out; a channel that failed is in the log (and in "errors")."""
         if kind not in ("start", "update"):
             raise StudioError("unknown message")
         ev = self.event(slug)
@@ -726,9 +757,15 @@ class Studio:
                               "No gallery yet: connect the app to the Hub (Setup → Gallery)."
                               if ev.publish_backend == "hub" else
                               "Add the gallery link to send the client (Edit → Advanced).")
-        if not ev.client_mobile:
-            raise StudioError("Add the client's mobile (Edit event) to send SMS.")
+        channels = self._channels(ev)
+        if "sms" in channels and not ev.client_mobile:
+            if channels == ["sms"]:
+                raise StudioError("Add the client's mobile (Edit event) to send SMS.")
+            channels.remove("sms")
+        if "email" in channels and not ev.client_email:
+            raise StudioError("Add the client's email (Edit event) to send email.")
         logf = ev.root / "sms.log"
+        tag = kind + (" (auto)" if auto else "")
         led = Ledger(ev.state_db)
         try:
             if kind == "start":
@@ -736,24 +773,47 @@ class Studio:
             else:
                 n = notify.build(ev, led)
                 if n is None:
-                    return {"count": 0, "message": "", "sent": False, "log": sms.read_log(logf, 20)}
+                    return {"count": 0, "message": "", "sent": False, "log": sms.read_log(logf, 20),
+                            "channels": []}
                 count, msg = n.count, n.message
-            try:
-                r = sms.send(ev.client_mobile, msg, self.settings().get("sms_from") or sms.STUDIO_NUMBER)
-            except sms.SMSError as exc:
-                sms.log_entry(logf, ev.client_mobile, kind + (" (auto)" if auto else ""), "failed", str(exc), count)
-                raise StudioError(str(exc)) from exc
-            # the gallery-link SMS also starts the clock for the first hourly update
+            done, errors = [], []
+            for ch in channels:
+                try:
+                    if ch == "sms":
+                        r = sms.send(ev.client_mobile, msg, self.settings().get("sms_from") or sms.STUDIO_NUMBER)
+                        status = r["status"]
+                    else:
+                        r = hub.send_email(ev, kind, ev.client_email, count)
+                        if not r.get("sent"):
+                            raise hub.HubError(str(r.get("reason") or "the Hub could not send the email"))
+                        status = "sent"
+                except (sms.SMSError, hub.HubError) as exc:
+                    to = ev.client_mobile if ch == "sms" else ev.client_email
+                    sms.log_entry(logf, to, tag, "failed", str(exc), count, channel=ch)
+                    errors.append(f"{'SMS' if ch == 'sms' else 'Email'}: {exc}")
+                    continue
+                sms.log_entry(logf, ev.client_mobile if ch == "sms" else ev.client_email, tag, status, "",
+                              count, channel=ch)
+                done.append(ch)
+            if not done:
+                raise StudioError(" · ".join(errors) or "Nothing was sent.")
+            # the gallery-link notice also starts the clock for the first hourly update
             led.record_notice(count, msg)
         finally:
             led.close()
-        sms.log_entry(logf, ev.client_mobile, kind + (" (auto)" if auto else ""), r["status"], "", count)
-        return {"count": count, "message": msg, "sent": True, "log": sms.read_log(logf, 20)}
+        return {"count": count, "message": msg, "sent": True, "log": sms.read_log(logf, 20),
+                "channels": done, "errors": errors}
+
+    def can_notify(self, ev: Event) -> bool:
+        chans = self._channels(ev)
+        sms_ok = "sms" in chans and bool(ev.client_mobile) and sms.configured()
+        email_ok = "email" in chans and bool(ev.client_email) and self.email_ready(ev)
+        return sms_ok or email_ok
 
     def auto_notify(self, ev: Event, now: float | None = None) -> dict | None:
-        """Hourly SMS for the live event: only with new approved photos in the gallery."""
+        """Hourly notice for the live event (SMS and/or email): only with new approved photos in the gallery."""
         now = time.time() if now is None else now
-        if not (ev.client_mobile and ev.gallery_link and sms.configured()):
+        if not (ev.gallery_link and self.can_notify(ev)):
             return None
         if now - self._auto_try.get(ev.slug, 0) < NOTICE_RETRY:
             return None
@@ -770,7 +830,7 @@ class Studio:
         try:
             return self.send_sms(ev.slug, "update", auto=True)
         except StudioError as exc:
-            log.warning("hourly SMS failed (%s); trying again in 5 min", exc)
+            log.warning("hourly notice failed (%s); trying again in 5 min", exc)
             return None
 
     # setup (first use) -----------------------------------------------------------
@@ -786,6 +846,8 @@ class Studio:
             "sms": sms.configured() and bool(s.get("sms_test_ok_at")),
             "sms_key": sms.configured(), "owner_mobile": s.get("owner_mobile", ""),
             "gallery_default": s.get("gallery_default") or "hub", "sms_from": s.get("sms_from"),
+            "email_ready": linked, "email_test_ok_at": s.get("email_test_ok_at", 0),
+            "email_test_to": s.get("email_test_to", ""),
         }
 
     def save_hub_link(self, key: str) -> dict:
@@ -823,6 +885,20 @@ class Studio:
             raise StudioError(str(exc)) from exc
         sms.log_entry(logf, number, "test", r["status"])
         self.save_settings(sms_test_ok_at=int(time.time()))
+        return self.setup()
+
+    def test_email(self) -> dict:
+        """Setup → Notices → Send test email: the Hub sends it to the studio inbox (Levi)."""
+        logf = self.home / "sms-test.log"
+        try:
+            r = hub.test_email(self.settings()["hub_url"])
+            if not r.get("sent"):
+                raise hub.HubError(str(r.get("reason") or "the Hub could not send the email"))
+        except hub.HubError as exc:
+            sms.log_entry(logf, "studio", "test", "failed", str(exc), channel="email")
+            raise StudioError(str(exc)) from exc
+        sms.log_entry(logf, str(r.get("to", "")), "test", "sent", channel="email")
+        self.save_settings(email_test_ok_at=int(time.time()), email_test_to=str(r.get("to", "")))
         return self.setup()
 
     # recap --------------------------------------------------------------
