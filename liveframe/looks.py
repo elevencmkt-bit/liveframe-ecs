@@ -142,9 +142,16 @@ class Looks:
         self._write(looks)
         return self.get(slug)
 
+    def exists(self, slug: str) -> bool:
+        return any(x.get("slug") == slug for x in self._read())
+
     def delete(self, slug: str) -> None:
-        looks = [x for x in self._read() if x.get("slug") != slug]
-        self._write(looks)
+        """Only the entry in looks.json; Studio.delete_look checks the events and cleans assets/."""
+        looks = self._read()
+        left = [x for x in looks if x.get("slug") != slug]
+        if len(left) == len(looks):
+            raise LookError("Unknown Look.")
+        self._write(left)
 
     # files -----------------------------------------------------------------
     def add_file(self, name: str, data: bytes) -> str:

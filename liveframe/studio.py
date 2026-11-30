@@ -25,6 +25,7 @@ import shutil
 import socket
 import threading
 import time
+import tomllib
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
@@ -234,6 +235,7 @@ class Studio:
                 "target": ev.publish_target if ev.publish_backend != "hub" else "",
                 "curation": ev.curation, "long_edge": ev.long_edge,
                 "look": app.get("look", ""), "look_name": app.get("look_name", ""),
+                "look_removed": bool(app.get("look")) and not self.looks.exists(app["look"]),  # V2.2.4
                 "long_edge_custom": bool(app.get("long_edge_custom")),
                 "lut": ev.lut.name if ev.lut else "", "signature": ev.signature.name if ev.signature else "",
                 "signature_portrait": ev.signature_portrait.name if ev.signature_portrait else "",
@@ -255,6 +257,67 @@ class Studio:
         keys = ("look", "lut", "signature", "signature_portrait", "signature_mode", "long_edge", "curation",
                 "backend", "client")
         return [{"from": e["name"], **{k: e.get(k) for k in keys}} for e in self.events() if e["status"] != "error"]
+
+    # looks (V2.2.4: delete) ------------------------------------------------
+    def _event_refs(self) -> list[dict]:
+        """Every event's Look, status and treatment files, read straight from its file (so an event that
+        doesn't load any more is still counted)."""
+        out = []
+        for f in (self.home / "events").glob("*.toml"):
+            try:
+                with open(f, "rb") as fh:
+                    raw = tomllib.load(fh)
+            except (OSError, ValueError):
+                continue
+            app, tr = raw.get("app", {}), raw.get("treatment", {})
+            files = set()
+            for k in ("lut", "signature", "signature_portrait"):
+                v = str(tr.get(k) or "")
+                if v:
+                    p = Path(v).expanduser()
+                    files.add(str((p if p.is_absolute() else f.parent / p).resolve()))
+            out.append({"slug": f.stem, "name": raw.get("event", {}).get("name") or f.stem,
+                        "status": app.get("status", "draft"), "look": app.get("look", ""), "files": files})
+        return out
+
+    def look_usage(self, slug: str) -> dict:
+        """The events that use this Look: open ones (draft / live / paused) block deleting it."""
+        look = self.looks.get(slug)
+        users = [{k: e[k] for k in ("slug", "name", "status")} for e in self._event_refs() if e["look"] == slug]
+        order = {"live": 0, "paused": 1, "draft": 2}
+        return {"slug": slug, "name": look["name"], "builtin": bool(look.get("builtin")),
+                "open": sorted([e for e in users if e["status"] != "closed"], key=lambda e: order.get(e["status"], 3)),
+                "closed": [e for e in users if e["status"] == "closed"]}
+
+    def delete_look(self, slug: str) -> dict:
+        """Deletes a Look and its files in assets/, except files another Look or an event still uses.
+
+        A Look in use by an open event (draft, live, paused) can't be deleted. Closed events keep their
+        photos and their treatment as they are; the screen shows "Look removed" in place of the name."""
+        with self.lock:
+            use = self.look_usage(slug)
+            if use["open"]:
+                names = ", ".join(f"{e['name']} ({e['status']})" for e in use["open"])
+                raise StudioError(f"“{use['name']}” is the Look of {names}. Switch the event to another Look "
+                                  "(Edit) or close it, then delete the Look.")
+            look = self.looks.get(slug)
+            self.looks.delete(slug)
+            keep = {x.get(k) for x in self.looks.all() for k in ("lut", "signature", "signature_portrait")}
+            used_by_events = set().union(set(), *(e["files"] for e in self._event_refs()))
+            removed, kept = [], []
+            for k in ("lut", "signature", "signature_portrait"):
+                name = look.get(k)
+                if not name or name in removed or name in kept:
+                    continue
+                p = self.home / "assets" / name
+                if name in keep or str(p.resolve()) in used_by_events:
+                    kept.append(name)
+                elif p.is_file():
+                    p.unlink()
+                    removed.append(name)
+            log.info("look %s deleted (files removed: %s, kept: %s)", slug, removed, kept)
+            return {"deleted": slug, "name": look["name"], "removed_files": removed, "kept_files": kept,
+                    "looks_left": len(self.looks.all())}
 
     def save_event(self, data: dict, slug: str | None = None) -> dict:
         """Creates (slug=None) or edits an event from the New event form.
@@ -283,6 +346,7 @@ class Studio:
             if backend not in ("hub", "folder", "rclone"):
                 raise StudioError("Unknown gallery type.")
             look_slug = str(data.get("look") or "").strip()
+            kept = False
             if look_slug:
                 try:
                     look = self.looks.get(look_slug)
@@ -297,6 +361,12 @@ class Studio:
                 sig_p = self.asset_path(look.get("signature_portrait"), "signature") if mode != "none" else None
                 look_edge = int(look.get("long_edge") or 2048)
                 app.update(look=look_slug, look_name=look["name"])
+            elif old is not None and not any(data.get(k) for k in ("lut", "signature", "signature_portrait",
+                                                                    "signature_mode")):
+                # V2.2.4: editing without picking a Look (its Look was deleted, or the event is from before
+                # Looks) keeps the treatment the event already has.
+                mode, lut, sig, sig_p = old.signature_mode, old.lut, old.signature, old.signature_portrait
+                look_edge, kept = old.long_edge, True
             else:
                 mode = data.get("signature_mode") or "frame"
                 lut = self.asset_path(data.get("lut"), "lut")
@@ -312,7 +382,8 @@ class Studio:
                 long_edge = int(raw_edge) if raw_edge else look_edge
             except ValueError as exc:
                 raise StudioError("Output size must be a number of pixels.") from exc
-            app["long_edge_custom"] = bool(raw_edge) and long_edge != look_edge
+            if not (kept and not raw_edge):  # V2.2.4: kept treatment keeps its size flag too
+                app["long_edge_custom"] = bool(raw_edge) and long_edge != look_edge
             raw_mobile = str(data.get("client_mobile", data.get("client_whatsapp", ""))).strip()
             mobile = normalize_mobile(raw_mobile)
             if raw_mobile and not mobile:

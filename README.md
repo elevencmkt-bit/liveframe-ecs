@@ -1,5 +1,15 @@
 # LiveFrame ECS
 
+## V2.2.4 · apagar Looks (30/11/2026)
+
+- **Delete** em cada Look: no card da aba Looks e dentro do Edit Look.
+- Antes de apagar, uma confirmação com o nome e a miniatura do Look, avisando que não dá para desfazer. Nos Looks da casa (ECS Clean / ECS Neutral) aparece um aviso a mais: são Looks padrão e não voltam sozinhos.
+- **Look de evento aberto não apaga**: se um evento ao vivo, pausado ou em rascunho usa o Look, a tela mostra quais eventos (com o status e o link Open) e pede para trocar o Look (Edit) ou fechar o evento antes. O app também recusa no servidor (`POST /api/looks/<look>/delete` → 400).
+- **Evento fechado não muda**: continua abrindo, com as fotos como saíram; no lugar do nome do Look aparece "Look removed". Edit event sem escolher Look mantém o tratamento que o evento já tinha (antes, o Save perdia a LUT).
+- **Arquivos**: o app apaga de `assets/` a LUT (.cube) e as assinaturas do Look, menos os arquivos que outro Look ainda usa ou que um evento (fechado) ainda aponta — assim o evento fechado continua abrindo e pode tratar foto que ficou na fila.
+- O Look apagado some do New event e do Edit event. Sem nenhum Look, o New event pede para criar um (+ New Look) e o Create event fica desligado.
+- Rota nova: `GET /api/looks/<look>/usage` (eventos abertos e fechados que usam o Look).
+
 ## V2.2.3 · vertical inteira, ajustes finos, Before / After e aviso por email (30/11/2026)
 
 - **Foto vertical inteira**: no box de revisão, nas miniaturas e na prévia do ajuste, toda foto aparece inteira, centralizada sobre fundo escuro (sem corte). O zoom 100% (`F`) continua. A vertical aprovada sai inteira na galeria, com a assinatura vertical.

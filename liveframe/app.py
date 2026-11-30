@@ -111,6 +111,8 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if u.path == "/look-preview":
                     f = studio.looks.preview(q, q.get("orient", "h"), q.get("which", "after"))
                     return self._file(f, "image/jpeg", cache=True)
+                if len(parts) == 4 and parts[:2] == ["api", "looks"] and parts[3] == "usage":
+                    return self._json(studio.look_usage(parts[2]))  # V2.2.4: which events use it
                 if len(parts) == 2 and parts[0] == "look-thumb":
                     return self._file(studio.looks.thumb(parts[1]), "image/jpeg", cache=True)
                 if len(parts) == 4 and parts[:2] == ["api", "events"] and parts[3] == "sms":
@@ -170,8 +172,7 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 3 and parts[:2] == ["api", "looks"]:
                     return self._json(studio.looks.save(body, parts[2]))
                 if len(parts) == 4 and parts[:2] == ["api", "looks"] and parts[3] == "delete":
-                    studio.looks.delete(parts[2])
-                    return self._json({"ok": True})
+                    return self._json({"ok": True, **studio.delete_look(parts[2])})
                 if parts == ["api", "adjust", "presets"]:
                     return self._json(studio.adjust.save(str(body.get("name", "")), body.get("adjust") or {}))
                 if len(parts) == 5 and parts[:3] == ["api", "adjust", "presets"] and parts[4] == "delete":
