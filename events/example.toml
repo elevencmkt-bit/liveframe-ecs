@@ -28,5 +28,5 @@ target  = "~/Library/CloudStorage/GoogleDrive-<conta>/My Drive/LiveFrame/Sample 
 gallery_link = "https://drive.google.com/drive/folders/<id>"
 
 [notice]
-client_whatsapp = ""                 # digits with country code, e.g. 14075550123
-template = "📸 +{n} new photos from {event} are live in your gallery: {link}"
+client_mobile = ""                   # client's mobile for the SMS notice, e.g. +14075550123
+# template = "📸 {n} new photos from {event} are live: {link} — Eleven Creative Studio. Reply STOP to opt out."

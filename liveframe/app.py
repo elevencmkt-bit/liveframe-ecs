@@ -21,7 +21,10 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .config import ConfigError
 from .ftpserver import FTP_USER, CameraFTP, ftp_password
+from .looks import LookError
 from .studio import Studio, StudioError
+
+MAX_ASSET = 60 * 1024 * 1024  # a 65-point .cube is ~10 MB; signature PNGs a few MB
 
 log = logging.getLogger("liveframe.app")
 WEB = Path(__file__).parent / "web"
@@ -92,6 +95,17 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if u.path == "/api/events":
                     return self._json({"events": studio.events(), "presets": studio.presets(),
                                        "assets": studio.assets()})
+                if u.path == "/api/looks":
+                    return self._json({"looks": studio.looks.all(), "assets": studio.assets()})
+                if u.path == "/api/setup":
+                    return self._json(studio.setup())
+                if u.path == "/look-preview":
+                    f = studio.looks.preview(q, q.get("orient", "h"), q.get("which", "after"))
+                    return self._file(f, "image/jpeg", cache=True)
+                if len(parts) == 2 and parts[0] == "look-thumb":
+                    return self._file(studio.looks.thumb(parts[1]), "image/jpeg", cache=True)
+                if len(parts) == 4 and parts[:2] == ["api", "events"] and parts[3] == "sms":
+                    return self._json({"log": studio.sms_log(parts[2])})
                 if u.path == "/api/camera-setup":
                     # Shown on demand for the one-time camera setup; local screen only.
                     return self._json({"user": FTP_USER, "password": ftp_password(),
@@ -110,10 +124,19 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     f = studio.event(parts[1]).root / "recap" / f"{parts[1]}_recap.mp4"
                     return self._file(f, "video/mp4") if f.exists() else self._json({"error": "not found"}, 404)
                 return self._json({"error": "not found"}, 404)
-            except (StudioError, ConfigError) as exc:
+            except (StudioError, ConfigError, LookError) as exc:
                 return self._json({"error": str(exc)}, 400)
 
         do_HEAD = do_GET
+
+        def _asset_upload(self):
+            """Raw file body (drag and drop on a Look) → assets/. Name in x-file-name."""
+            n = int(self.headers.get("content-length") or 0)
+            if not n or n > MAX_ASSET:
+                raise StudioError("File is empty or too large.")
+            from urllib.parse import unquote
+            data = self.rfile.read(n)
+            return self._json({"name": studio.looks.add_file(unquote(self.headers.get("x-file-name", "")), data)}, 201)
 
         def do_POST(self):
             # Custom header = a browser on another site can't post here without a CORS preflight we never answer.
@@ -121,7 +144,26 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 return self._json({"error": "forbidden"}, 403)
             parts = [p for p in urlparse(self.path).path.split("/") if p]
             try:
+                if parts == ["api", "assets"]:
+                    return self._asset_upload()
                 body = self._body()
+                if parts == ["api", "looks"]:
+                    return self._json(studio.looks.save(body), 201)
+                if len(parts) == 3 and parts[:2] == ["api", "looks"]:
+                    return self._json(studio.looks.save(body, parts[2]))
+                if len(parts) == 4 and parts[:2] == ["api", "looks"] and parts[3] == "delete":
+                    studio.looks.delete(parts[2])
+                    return self._json({"ok": True})
+                if parts == ["api", "setup", "gallery"]:
+                    g = body.get("gallery_default") or "hub"
+                    if g not in ("hub", "folder"):
+                        raise StudioError("unknown gallery type")
+                    studio.save_settings(gallery_default=g)
+                    return self._json(studio.setup())
+                if parts == ["api", "setup", "sms-key"]:
+                    return self._json(studio.save_sms_key(str(body.get("key", ""))))
+                if parts == ["api", "setup", "sms-test"]:
+                    return self._json(studio.test_sms(str(body.get("mobile", ""))))
                 if parts == ["api", "events"]:
                     return self._json(studio.save_event(body), 201)
                 if parts == ["api", "settings"]:
@@ -140,14 +182,14 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                             raise StudioError("names must be a list")
                         return self._json(studio.decide(slug, names[:500], str(body.get("decision"))))
                     if action == "notify":
-                        return self._json(studio.notify(slug, str(body.get("kind", "update"))))
+                        return self._json(studio.send_sms(slug, str(body.get("kind", "update"))))
                     if action == "recap":
                         return self._json(studio.start_recap(slug, body.get("music"), float(body.get("bpm") or 120),
                                                              float(body.get("duration") or 45)))
                     if action == "gallery":
                         return self._json(studio.refresh_gallery(slug))
                 return self._json({"error": "not found"}, 404)
-            except (StudioError, ConfigError, ValueError) as exc:
+            except (StudioError, ConfigError, LookError, ValueError) as exc:
                 return self._json({"error": str(exc)}, 400)
 
     return Handler

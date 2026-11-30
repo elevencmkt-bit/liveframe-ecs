@@ -8,7 +8,8 @@ from unittest import mock
 
 from PIL import Image
 
-from liveframe import notify, pipeline, samples
+from fakequo import QUO_KEY, FakeQuo
+from liveframe import notify, pipeline, samples, sms
 from liveframe.config import ConfigError, load_event
 from liveframe.lut import apply_lut, load_cube
 
@@ -53,7 +54,7 @@ backend = "folder"
 target = {cfg['target']}
 gallery_link = "https://example.com/g"
 [notice]
-client_whatsapp = "+1 (407) 555-0123"
+client_mobile = "+1 (407) 555-0123"
 """)
         ev = load_event(f)
         ev.ensure_dirs()
@@ -165,7 +166,7 @@ class TestPipeline(Base):
         # Restart: nothing is re-counted or re-sent.
         st = pipeline.run_once(ev, settle=0)
         self.assertEqual((st.approved, st.rejected, st.sent), (0, 0, 0))
-        self.assertEqual(notify.run(ev).count, 1)  # notice counts only published photos
+        self.assertEqual(notify.run(ev, dry_run=True).count, 1)  # notice counts only published photos
         # Changed mind: a rejected photo dragged to approved/ is published.
         os.replace(ev.rejected / "test-expo_R2.jpg", ev.approved / "test-expo_R2.jpg")
         self.assertEqual(pipeline.approve(ev), 1)  # approve the rest (R3) from the terminal
@@ -211,14 +212,31 @@ class TestNotice(Base):
         self.drop(ev, "1.jpg", seed=1)
         self.drop(ev, "2.jpg", seed=2)
         pipeline.run_once(ev, settle=0)
-        n = notify.run(ev)
-        self.assertEqual(n.count, 2)
-        self.assertIn("+2 new photos from Test Expo", n.message)
-        self.assertTrue(n.wa_link.startswith("https://wa.me/14075550123?text="))
-        self.assertIsNone(notify.run(ev))  # nothing new → no notice
-        self.drop(ev, "3.jpg", seed=3)
-        pipeline.run_once(ev, settle=0)
-        self.assertEqual(notify.run(ev).count, 1)
+        self.assertEqual(notify.run(ev, dry_run=True).count, 2)  # shows the text, sends nothing
+        quo = FakeQuo()
+        os.environ["LIVEFRAME_SMS_URL"] = quo.url
+        old_home = os.environ.get("LIVEFRAME_HOME")
+        os.environ["LIVEFRAME_HOME"] = str(self.tmp / "home")  # the key goes to a test secrets file
+        try:
+            with self.assertRaises(sms.SMSError):
+                notify.run(ev)  # no Quo key yet
+            sms.save_key(QUO_KEY)
+            n = notify.run(ev)
+            self.assertEqual(n.count, 2)
+            self.assertIn("📸 2 new photos from Test Expo are live: https://example.com/g", n.message)
+            self.assertEqual(quo.sent[0]["to"], ["+14075550123"])
+            self.assertIsNone(notify.run(ev))  # nothing new → no notice
+            self.drop(ev, "3.jpg", seed=3)
+            pipeline.run_once(ev, settle=0)
+            self.assertEqual(notify.run(ev).count, 1)
+            self.assertEqual(len(quo.sent), 2)
+        finally:
+            quo.stop()
+            os.environ.pop("LIVEFRAME_SMS_URL", None)
+            if old_home is None:
+                os.environ.pop("LIVEFRAME_HOME", None)
+            else:
+                os.environ["LIVEFRAME_HOME"] = old_home
 
 
 class TestConfig(Base):
