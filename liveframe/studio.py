@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import random
 import re
 import shutil
 import socket
@@ -40,6 +41,9 @@ log = logging.getLogger("liveframe.studio")
 
 STATUSES = ("draft", "live", "paused", "closed")
 PHOTO_FOLDERS = ("review", "approved", "ready", "sent", "rejected")
+COVER_FOLDERS = ("approved", "ready", "sent")  # approved or in the gallery, already with the Look + signature
+COVER_SIZE = 4                                 # photos in an event card's cover (fewer if the event has fewer)
+COVER_THUMB = 360                              # cover thumbnails: small, cached in work/<slug>/.thumbs
 ASSET_KINDS = {"lut": {".cube"}, "signature": {".png"}, "music": {".m4a", ".mp3", ".wav", ".aac"}}
 START_TEMPLATE = ("Hi! Your live photo gallery for {event} is ready: {link} "
                   "New photos will keep arriving during the session. — Eleven Creative Studio. "
@@ -232,7 +236,7 @@ class Studio:
                 "signature_portrait": ev.signature_portrait.name if ev.signature_portrait else "",
                 "signature_mode": ev.signature_mode, "sms_ready": sms.configured(),
                 "hub_key": ev.publish_backend == "hub" and secrets.has(hub.key_name(ev)),
-                "counters": self.counters(ev)}
+                "counters": self.counters(ev), **self.cover(ev)}
 
     def events(self) -> list[dict]:
         out = []
@@ -474,6 +478,60 @@ class Studio:
                 os.replace(tmp, thumb)
         return thumb
 
+    # event card cover (V2.2.1) ----------------------------------------------
+    def _cover_pool(self, ev: Event) -> list[str]:
+        """Names of the event's approved / sent photos (never review or rejected)."""
+        out = []
+        for folder in COVER_FOLDERS:
+            d = getattr(ev, folder)
+            if d.is_dir():
+                out += [p.name for p in d.iterdir() if p.is_file() and not p.name.startswith(".")
+                        and p.suffix.lower() in (".jpg", ".jpeg")]
+        return sorted(set(out))
+
+    def cover(self, ev: Event, shuffle: bool = False) -> dict:
+        """The card cover: up to 4 photos drawn at random once and kept in work/<slug>/cover.json,
+        so the cover stays the same every time the list opens. A photo that left the pool is replaced;
+        an event with fewer than 4 photos gets more as they are approved. shuffle=True draws again."""
+        pool = self._cover_pool(ev)
+        f = ev.root / "cover.json"
+        try:
+            kept = json.loads(f.read_text(encoding="utf-8")).get("photos", [])
+        except (FileNotFoundError, ValueError, AttributeError):
+            kept = []
+        have = set(pool)
+        chosen = [n for n in kept if isinstance(n, str) and n in have][:COVER_SIZE]
+        want = min(COVER_SIZE, len(pool))
+        if shuffle and pool:
+            prev = set(chosen)
+            chosen = random.sample(pool, want)
+            if len(pool) > want:  # a different set when there is one
+                for _ in range(5):
+                    if set(chosen) != prev:
+                        break
+                    chosen = random.sample(pool, want)
+        elif len(chosen) < want:
+            rest = [n for n in pool if n not in chosen]
+            chosen += random.sample(rest, want - len(chosen))
+        if chosen != kept and ev.root.is_dir():
+            tmp = f.with_name(".cover.json.tmp")
+            tmp.write_text(json.dumps({"photos": chosen}), encoding="utf-8")
+            os.replace(tmp, f)
+        return {"cover": chosen, "cover_pool": len(pool)}
+
+    def shuffle_cover(self, slug: str) -> dict:
+        with self.lock:
+            return self.cover(self.event(slug), shuffle=True)
+
+    def cover_thumb(self, slug: str, name: str) -> Path | None:
+        """Small cached thumbnail of a cover photo (only approved / sent photos)."""
+        if not re.fullmatch(NAME_RE, name or ""):
+            return None
+        ev = self.event(slug)
+        if not any((getattr(ev, folder) / name).is_file() for folder in COVER_FOLDERS):
+            return None
+        return self.thumbnail(slug, name, COVER_THUMB)
+
     def decide(self, slug: str, names: list[str], decision: str) -> dict:
         """approve: review/ or rejected/ → approved/ · reject: review/ → rejected/."""
         if decision not in ("approve", "reject"):
@@ -545,6 +603,21 @@ class Studio:
                     led.set_edit(name, str(c.relative_to(ev.root)))
                     return c
         raise StudioError("The camera original of this photo is not on this Mac, so it can't be adjusted.")
+
+    def focus_photo(self, slug: str, name: str) -> Path | None:
+        """The camera JPEG at full size, for the 100% focus check in the review box (V2.2.2).
+        Falls back to the treated photo when the original is not on this Mac."""
+        found = self.find_photo(slug, name)
+        if found is None:
+            return None
+        ev = self.event(slug)
+        led = Ledger(ev.state_db)
+        try:
+            return self._original(ev, led, name)
+        except StudioError:
+            return found
+        finally:
+            led.close()
 
     def _editable(self, ev: Event, name: str) -> Path:
         if not re.fullmatch(NAME_RE, name or ""):
@@ -824,7 +897,7 @@ class Studio:
                 led = Ledger(ev.state_db)
                 st = pipeline.Stats()
                 try:
-                    pipeline.ingest(ev, led, st, settle, self.adjust.active())
+                    pipeline.ingest(ev, led, st, settle)
                     pipeline.release(ev, led, st, self.undo_hold)
                 finally:
                     led.close()
@@ -895,5 +968,5 @@ class Studio:
         return {"camera": cam, "online": self.net.online, "active": ev.slug if ev else "",
                 "active_name": ev.name if ev else "", "setup": self.setup(),
                 "inbox_waiting": sum(1 for p in self.inbox.rglob("*") if p.is_file() and not p.name.startswith(".")),
-                "settings": self.settings(), "recaps": self.recaps, "preset": self.adjust.active(),
+                "settings": self.settings(), "recaps": self.recaps,
                 "version": __version__, "home": str(self.home)}

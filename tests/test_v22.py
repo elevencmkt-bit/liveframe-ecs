@@ -90,35 +90,10 @@ class TestQuickFix(Base):
         with self.assertRaises(adjust.AdjustError):
             P.save("Tenth", {})                                # keys 1–9
         pid = d["presets"][1]["id"]
-        P.set_active(pid)
-        self.assertEqual(self.st.state()["preset"]["name"], "Bright aisle")
-        self.assertEqual(P.delete(pid)["active"], "")          # deleting the active one turns it off
-        self.assertIsNone(P.active())
-        with self.assertRaises(adjust.AdjustError):
-            P.set_active("nope")
+        d = P.delete(pid)
+        self.assertNotIn("active", d)                          # V2.2.1: no "active preset" any more
         data = json.loads((self.st.home / "adjust_presets.json").read_text())
         self.assertEqual(len(data["presets"]), 8)
-
-    def test_active_preset_goes_to_every_new_photo(self):
-        self.new_event()
-        self.st.set_status(SLUG, "live")
-        self.shoot("DSC0001.JPG")
-        self.tick()
-        plain = self.st.photos(SLUG, "review")[0]["name"]
-        d = self.st.adjust.save("Dark booth", {"exposure": 1.0})
-        self.st.adjust.set_active(d["presets"][0]["id"])
-        self.shoot("DSC0002.JPG")
-        self.tick()
-        names = [p["name"] for p in self.st.photos(SLUG, "review")]
-        fixed = [n for n in names if n != plain][0]
-        self.assertEqual(self.st.edit_info(SLUG, fixed)["preset"], "Dark booth")
-        self.assertEqual(self.st.edit_info(SLUG, fixed)["adjust"]["exposure"], 1.0)
-        self.assertEqual(self.st.edit_info(SLUG, plain)["preset"], "")
-        self.st.adjust.set_active("")                          # off: the next ones come as shot
-        self.shoot("DSC0003.JPG")
-        self.tick()
-        third = [p["name"] for p in self.st.photos(SLUG, "review") if p["name"] not in names][0]
-        self.assertTrue(adjust.is_neutral(self.st.edit_info(SLUG, third)["adjust"]))
 
     def test_adjust_treats_again_from_the_original_and_keeps_the_order(self):
         names = self.live_photos(2)
@@ -226,8 +201,7 @@ class TestQuickFixScreen(test_app.TestScreen):
         self.assertEqual(json.loads(self.call(f"/api/events/{SLUG}/edit?name={name}")[1])["adjust"]["exposure"], 0.6)
         code, body = self.call("/api/adjust/presets", {"name": "Dark booth", "adjust": {"exposure": 0.6}})
         pid = json.loads(body)["presets"][0]["id"]
-        self.assertEqual(json.loads(self.call("/api/adjust/active", {"id": pid})[1])["active"], pid)
-        self.assertEqual(self.call("/api/adjust/active", {"id": "zzz"})[0], 400)
+        self.assertEqual(self.call("/api/adjust/active", {"id": pid})[0], 404)   # gone in V2.2.1
         self.assertEqual(json.loads(self.call(f"/api/adjust/presets/{pid}/delete", {})[1])["presets"], [])
         code, _ = self.call(f"/api/events/{SLUG}/decide", {"names": [name], "decision": "reject"})
         self.assertEqual(json.loads(self.call(f"/api/events/{SLUG}/undo", {"name": name})[1])["name"], name)

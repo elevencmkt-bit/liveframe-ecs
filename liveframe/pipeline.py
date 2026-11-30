@@ -73,10 +73,9 @@ def _output_name(event: Event, ledger: Ledger, src: Path, sha: str) -> str:
     return f"{event.slug}_{src.stem}_{sha[:6]}.jpg" if taken else name
 
 
-def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0,
-           preset: dict | None = None) -> None:
-    """preset (V2.2): the active adjustment preset {"name", "adjust"}, applied to every new photo."""
-    adjust = preset.get("adjust") if preset else None
+def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0) -> None:
+    """Treats new camera files. Every photo comes in as shot (V2.2.1: no preset carries over);
+    the quick fix in the review re-treats it from the camera original kept in the ledger."""
     for src in sorted(event.incoming.rglob("*")):
         if not src.is_file() or src.name.startswith(".") or not _settled(src, settle):
             continue
@@ -105,11 +104,10 @@ def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0,
                 continue
             out = _output_name(event, ledger, src, sha)
             status = "review" if event.curation == "review" else "ready"
-            treat_photo(src, getattr(event, status) / out, event, adjust)
+            treat_photo(src, getattr(event, status) / out, event)
             ledger.add(sha, src.name, out, status)
             orig = _move(src, event.originals)
-            ledger.set_edit(out, str(orig.relative_to(event.root)), adjust or {},
-                            preset["name"] if preset and adjust else "")
+            ledger.set_edit(out, str(orig.relative_to(event.root)), {}, "")
             stats.treated += 1
             if status == "review":
                 stats.to_review += 1
