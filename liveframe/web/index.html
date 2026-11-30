@@ -31,7 +31,7 @@
   .btn:hover { border-color: #3a404a; } .btn:disabled { opacity: .45; cursor: default; }
   .btn.primary { background: var(--yellow); color: #111; border-color: var(--yellow); font-weight: 600; }
   .btn.green { background: #14532d; border-color: #166534; } .btn.red { background: #4c0519; border-color: #881337; }
-  .btn.hot { box-shadow: 0 0 0 2px var(--amber); }
+  .btn.hot { box-shadow: 0 0 0 2px var(--amber); } .btn[disabled] { opacity: .45; cursor: not-allowed; }
   .muted { color: var(--muted); } .soft { color: var(--soft); } .small { font-size: 12.5px; }
   .chip { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--soft); text-transform: uppercase; letter-spacing: .04em; }
   .chip.live { background: #14532d; color: #bbf7d0; } .chip.paused { background: #422006; color: #fde68a; } .chip.closed { background: #1f2937; color: #9ca3af; }
@@ -205,7 +205,7 @@ async function renderEvents() {
       <div class="card event" data-slug="${esc(e.slug)}">
         ${coverHtml(e)}
         <div class="row"><b>${esc(e.name)}</b><span class="chip ${esc(e.status)}" style="margin-left:auto">${esc(e.status)}</span></div>
-        <div class="muted small">${esc(e.client || '—')}${e.look_name ? ' · ' + esc(e.look_name) : ''} · ${e.backend === 'hub' ? 'Hub gallery' : 'Drive folder'}${e.created ? ' · ' + new Date(e.created * 1000).toLocaleDateString() : ''}</div>
+        <div class="muted small">${esc(e.client || '—')}${e.look_name ? ' · ' + (e.look_removed ? '<span title="' + esc(e.look_name) + '">Look removed</span>' : esc(e.look_name)) : ''} · ${e.backend === 'hub' ? 'Hub gallery' : 'Drive folder'}${e.created ? ' · ' + new Date(e.created * 1000).toLocaleDateString() : ''}</div>
         ${e.error ? `<div class="err small">${esc(e.error)}</div>` : `<div class="stats">${stat('Review', e.counters.review)}${stat('Queue', e.counters.queue)}${stat('Sent', e.counters.sent)}${stat('Rejected', e.counters.rejected)}</div>`}
       </div>`).join('')}</div>` : `<div class="empty" style="margin-top:16px">No events yet. Create one, connect the camera and press play.</div>`}`;
   $('#new').onclick = () => eventForm();
@@ -248,7 +248,9 @@ async function eventForm(ev) {
       <div class="full"><span class="small muted" style="display:block;margin-bottom:6px">Look</span>
         ${looks.length ? `<div class="pick">${looks.map((l) => `<label title="${l.missing.length ? 'Missing: ' + esc(l.missing.join(', ')) : ''}" style="${l.missing.length ? 'opacity:.45' : ''}"><input type="radio" name="look" value="${esc(l.slug)}" ${l.slug === curLook ? 'checked' : ''} ${l.missing.length ? 'disabled' : ''}>${l.missing.length ? '<div class="empty" style="padding:22px 4px;font-size:11.5px">file missing</div>' : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}<b>${esc(l.name)}</b></label>`).join('')}</div>` : ''}
         ${ev && !ev.look && ev.lut ? `<p class="muted small">This event uses ${esc(ev.lut)} / ${esc(ev.signature || 'no signature')} (from before Looks). Pick a Look to change it, or leave it as is.</p>` : ''}
-        ${!ready.length ? `<p class="err small">No Look ready yet. <a href="#/looks" id="tolooks">Create one in Looks</a>.</p>` : ''}
+        ${ev?.look_removed ? `<p class="muted small">Look removed: this event used “${esc(ev.look_name)}”, which was deleted. Its photos keep the treatment they had. Pick a Look to change it, or leave it as is.</p>` : ''}
+        ${!ready.length && !ev ? `<p class="err small">There’s no Look yet. Create one before the event. <button type="button" class="btn small" id="mklook">+ New Look</button></p>` : ''}
+        ${!ready.length && ev ? `<p class="err small">No Look ready yet. <a href="#/looks" id="tolooks">Create one in Looks</a>.</p>` : ''}
       </div>
       <label class="full"><span>Notify the client by</span><select name="notice_channel" id="chan">${[['sms', 'SMS'], ['email', 'Email'], ['both', 'SMS + Email']].map(([v, n]) => `<option value="${v}" ${(ev?.notice_channel || 'sms') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
       <label class="full smsf"><span>Client mobile (SMS)</span><input type="text" name="client_mobile" value="${esc(ev?.client_mobile || '')}" placeholder="+1 407 555 0123"></label>
@@ -264,7 +266,7 @@ async function eventForm(ev) {
           <label class="full drivef"><span>Gallery link to send the client</span><input type="text" name="gallery_link" value="${esc(ev?.backend === 'folder' ? ev.gallery_link : '')}" placeholder="https://drive.google.com/drive/folders/…"></label>
         </div>
       </details>
-      <div class="full row"><span class="err" id="ferr"></span><button type="button" class="btn" id="cancel" style="margin-left:auto">Cancel</button><button class="btn primary">${ev ? 'Save' : 'Create event'}</button></div>
+      <div class="full row"><span class="err" id="ferr"></span><button type="button" class="btn" id="cancel" style="margin-left:auto">Cancel</button><button class="btn primary" ${!ev && !ready.length ? 'disabled' : ''}>${ev ? 'Save' : 'Create event'}</button></div>
     </form>`;
   const f = $('#ef', dlg);
   const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn && !x.classList.contains('keyf') ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
@@ -273,6 +275,7 @@ async function eventForm(ev) {
   const syncChan = () => { const c = f.notice_channel.value; dlg.querySelector('.smsf').style.display = c === 'email' ? 'none' : ''; dlg.querySelector('.mailf').style.display = c === 'sms' ? 'none' : ''; f.client_email.required = c !== 'sms'; };
   f.notice_channel.onchange = syncChan; syncChan();
   $('#tolooks', dlg)?.addEventListener('click', () => dlg.close());
+  $('#mklook', dlg)?.addEventListener('click', () => { dlg.close(); lookForm(); });
   $('#cancel', dlg).onclick = () => dlg.close();
   f.onsubmit = async (e) => {
     e.preventDefault();
@@ -729,9 +732,11 @@ async function renderLooks() {
     <div class="looks">${looks.map((l) => `
       <div class="card look">
         ${l.missing.length ? `<div class="empty" style="padding:30px 10px">Missing: ${esc(l.missing.join(', '))}<br><span class="small">Edit and drop the file.</span></div>` : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}
-        <div class="row" style="margin-top:8px"><b>${esc(l.name)}</b><span class="muted small">${esc(l.style_label)} · ${l.long_edge}px</span><button class="btn" data-edit="${esc(l.slug)}" style="margin-left:auto">Edit</button></div>
-      </div>`).join('')}</div>`;
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap"><div style="min-width:0"><b>${esc(l.name)}</b><div class="muted small">${esc(l.style_label)} · ${l.long_edge}px</div></div><button class="btn" data-edit="${esc(l.slug)}" style="margin-left:auto">Edit</button><button class="btn" data-del="${esc(l.slug)}">Delete</button></div>
+      </div>`).join('')}</div>
+    ${looks.length ? '' : `<div class="empty" style="margin-top:16px">No Looks yet. Create one before the next event.</div>`}`;
   $('#newlook').onclick = () => lookForm();
+  document.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => deleteLook(looks.find((l) => l.slug === b.dataset.del))));
   document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => lookForm(looks.find((l) => l.slug === b.dataset.edit))));
 }
 
@@ -756,7 +761,7 @@ function lookForm(look) {
       </div>
       <div class="full drops">${slot('lut', 'Color (LUT)', '.cube')}${slot('signature', 'Signature · horizontal', '.png')}${slot('signature_portrait', 'Signature · vertical', '.png')}</div>
       <div class="full"><div class="small muted" style="margin-bottom:6px">Preview on a sample photo</div><div class="pv" id="pv"></div></div>
-      <div class="full row"><span class="err" id="lerr"></span><button type="button" class="btn" id="lcancel" style="margin-left:auto">Cancel</button><button class="btn primary">Save Look</button></div>
+      <div class="full row">${look ? '<button type="button" class="btn red" id="ldel">Delete</button>' : ''}<span class="err" id="lerr"></span><button type="button" class="btn" id="lcancel" style="margin-left:auto">Cancel</button><button class="btn primary">Save Look</button></div>
     </form>`;
   const f = $('#lf', dlg);
   const preview = () => {
@@ -782,6 +787,7 @@ function lookForm(look) {
   wire(); preview();
   f.style.onchange = preview;
   $('#lcancel', dlg).onclick = () => dlg.close();
+  $('#ldel', dlg)?.addEventListener('click', () => deleteLook(look));
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {
@@ -790,6 +796,42 @@ function lookForm(look) {
     } catch (er) { $('#lerr', dlg).textContent = er.message; }
   };
   dlg.showModal();
+}
+
+// ── delete a Look (V2.2.4) ─────────────────────────────────────
+// Blocked while an open event (draft / live / paused) uses it; closed events keep their photos as they are.
+async function deleteLook(look) {
+  const dlg = $('#dlg'); dlg.classList.remove('wide');
+  let u;
+  try { u = await api(`/api/looks/${look.slug}/usage`); } catch (e) { toast(e.message); return; }
+  const thumb = look.missing?.length ? `<div class="empty" style="padding:22px 8px;width:150px">file missing</div>` : `<img src="/look-thumb/${esc(look.slug)}" alt="" style="width:150px;aspect-ratio:3/2;object-fit:cover;border-radius:8px;background:#000;display:block">`;
+  const head = `<div class="row" style="align-items:center;flex-wrap:nowrap;margin-bottom:12px">${thumb}<div><b style="font-size:16px">${esc(u.name)}</b><div class="muted small">${esc(look.style_label || '')}${look.long_edge ? ' · ' + look.long_edge + 'px' : ''}</div></div></div>`;
+  if (u.open.length) {
+    dlg.innerHTML = `
+      <h2>This Look can’t be deleted now</h2>${head}
+      <p>It’s the Look of ${u.open.length === 1 ? 'this event' : 'these events'}:</p>
+      <div class="plist" id="inuse">${u.open.map((e) => `<div class="row" style="align-items:center;gap:12px"><span><b>${esc(e.name)}</b></span><span class="chip ${esc(e.status)}" style="flex:none">${esc(e.status)}</span><a href="#" data-open="${esc(e.slug)}">Open</a></div>`).join('')}</div>
+      <p class="soft small">Switch the event to another Look (Edit) or close it, then delete the Look.</p>
+      <div class="row"><button type="button" class="btn primary" id="dok" style="margin-left:auto">OK</button></div>`;
+    $('#dok', dlg).onclick = () => dlg.close();
+    dlg.querySelectorAll('[data-open]').forEach((a) => (a.onclick = (ev) => { ev.preventDefault(); dlg.close(); go('event', a.dataset.open); }));
+  } else {
+    dlg.innerHTML = `
+      <h2>Delete this Look?</h2>${head}
+      ${u.builtin ? `<div class="banner" style="margin:0 0 10px">This is one of the studio’s standard Looks. It won’t come back by itself: to use it again, create it in New Look with its files.</div>` : ''}
+      <p>This can’t be undone. Its LUT and signature files are removed from the Mac, except files another Look still uses.</p>
+      ${u.closed.length ? `<p class="soft small">${u.closed.length === 1 ? '1 closed event' : u.closed.length + ' closed events'} used it (${u.closed.map((e) => esc(e.name)).join(', ')}): the photos stay as they are, and the event shows “Look removed”.</p>` : ''}
+      <div class="row"><span class="err" id="derr"></span><button type="button" class="btn" id="dcancel" style="margin-left:auto">Cancel</button><button type="button" class="btn red" id="dgo">Delete Look</button></div>`;
+    $('#dcancel', dlg).onclick = () => dlg.close();
+    $('#dgo', dlg).onclick = async () => {
+      try {
+        const r = await api(`/api/looks/${look.slug}/delete`, {});
+        dlg.close(); toast(`“${r.name}” deleted ✓`); S.data = null;
+        if (S.route === 'looks') renderLooks(); else render();
+      } catch (e) { $('#derr', dlg).textContent = e.message; }
+    };
+  }
+  if (!dlg.open) dlg.showModal();
 }
 
 // ── setup (first use) ─────────────────────────────────────────
