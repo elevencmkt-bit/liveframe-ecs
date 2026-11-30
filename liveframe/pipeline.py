@@ -73,7 +73,10 @@ def _output_name(event: Event, ledger: Ledger, src: Path, sha: str) -> str:
     return f"{event.slug}_{src.stem}_{sha[:6]}.jpg" if taken else name
 
 
-def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0) -> None:
+def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0,
+           preset: dict | None = None) -> None:
+    """preset (V2.2): the active adjustment preset {"name", "adjust"}, applied to every new photo."""
+    adjust = preset.get("adjust") if preset else None
     for src in sorted(event.incoming.rglob("*")):
         if not src.is_file() or src.name.startswith(".") or not _settled(src, settle):
             continue
@@ -102,9 +105,11 @@ def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0) -> N
                 continue
             out = _output_name(event, ledger, src, sha)
             status = "review" if event.curation == "review" else "ready"
-            treat_photo(src, getattr(event, status) / out, event)
+            treat_photo(src, getattr(event, status) / out, event, adjust)
             ledger.add(sha, src.name, out, status)
-            _move(src, event.originals)
+            orig = _move(src, event.originals)
+            ledger.set_edit(out, str(orig.relative_to(event.root)), adjust or {},
+                            preset["name"] if preset and adjust else "")
             stats.treated += 1
             if status == "review":
                 stats.to_review += 1
@@ -119,14 +124,24 @@ def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0) -> N
             stats.errors.append(f"{src.name}: {exc}")
 
 
-def release(event: Event, ledger: Ledger, stats: Stats) -> None:
-    """Review mode: pick up Levi's decisions from approved/ and rejected/."""
+def release(event: Event, ledger: Ledger, stats: Stats, hold: float = 0.0) -> None:
+    """Review mode: pick up Levi's decisions from approved/ and rejected/.
+
+    hold (V2.2): an approval only leaves approved/ after this many seconds, so Z can still undo it.
+    """
     if event.curation != "review":
         return
+    now = time.time()
     for folder, status in ((event.approved, "ready"), (event.rejected, "rejected")):
         for f in sorted(folder.iterdir()):
             if not f.is_file() or f.name.startswith("."):
                 continue
+            if hold and status == "ready":
+                try:
+                    if now - f.stat().st_mtime < hold:
+                        continue
+                except FileNotFoundError:
+                    continue
             row = ledger.by_output(f.name)
             if row is None:
                 log.warning("%s/%s is not a LiveFrame photo, left alone", folder.name, f.name)

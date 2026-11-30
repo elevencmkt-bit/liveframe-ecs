@@ -5,6 +5,7 @@ folder (~/LiveFrame, or LIVEFRAME_HOME):
 
     settings.json         Hub address, FTP port, tether folder, active event, setup steps (no secrets)
     looks.json            the Looks (LUT + signatures + style + size), see looks.py
+    adjust_presets.json   the quick-fix presets (V2.2), for every event, see adjust.py
     inbox/                where the camera's FTP uploads land (routed to the live event)
     assets/               LUTs (.cube), signature PNGs, licensed tracks (the app copies dropped files here)
     events/<slug>.toml    one file per event (the V1 format + [app] status)
@@ -29,10 +30,11 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import __version__, hub, notify, pipeline, recap, secrets, sms
+from . import __version__, adjust, hub, notify, pipeline, recap, secrets, sms
 from .config import DEFAULT_HUB_URL, ConfigError, Event, load_event, normalize_mobile
 from .looks import LookError, Looks
-from .state import Ledger
+from .state import Ledger, sha1_of
+from .treat import render, treat_photo
 
 log = logging.getLogger("liveframe.studio")
 
@@ -47,10 +49,28 @@ RAW_EXT = {".arw", ".srf", ".sr2", ".cr2", ".cr3", ".nef", ".dng", ".raf", ".orf
 NOTICE_EVERY = 3600.0      # automatic SMS update: at most once an hour, only with new photos
 NOTICE_RETRY = 300.0       # a failed automatic SMS is tried again after 5 min
 GALLERY_RETRY = 60.0       # a gallery the Hub could not create yet (offline) is tried again every minute
+UNDO_HOLD = 5.0            # an approved photo waits this long before it goes to the gallery (Z undoes it)
+PREVIEW_EDGE = 1400        # live preview of the quick fix (the saved photo uses the event's size)
+NAME_RE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}"
 
 
 class StudioError(ValueError):
     pass
+
+
+def _changed(p: Path) -> float:
+    """Last change of a photo file, also when it was replaced keeping its time (quick fix)."""
+    st = p.stat()
+    return max(st.st_mtime, st.st_ctime)
+
+
+def _version(p: Path) -> int:
+    return int(_changed(p) * 1000)
+
+
+def glob_escape(text: str) -> str:
+    import glob
+    return glob.escape(text)
 
 
 def slugify(text: str) -> str:
@@ -88,6 +108,9 @@ class Studio:
             (self.home / d).mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.looks = Looks(self.home)
+        self.adjust = adjust.Presets(self.home)
+        self.undo_hold = UNDO_HOLD
+        self._held: dict[tuple[str, str], float] = {}   # approved photo → its review-order time (for undo)
         self._auto_try: dict[str, float] = {}
         self._gallery_try: dict[str, float] = {}
         self.net = Net()
@@ -423,7 +446,7 @@ class Studio:
             return []
         files = [p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith(".")]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=folder != "review")  # review: oldest first
-        return [{"name": p.name, "at": p.stat().st_mtime} for p in files[:limit]]
+        return [{"name": p.name, "at": p.stat().st_mtime, "v": _version(p)} for p in files[:limit]]
 
     def find_photo(self, slug: str, name: str) -> Path | None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}", name or ""):
@@ -441,7 +464,7 @@ class Studio:
             return None
         size = min(max(size, 120), 1600)
         thumb = self.event(slug).root / ".thumbs" / f"{size}_{name}"
-        if not thumb.exists() or thumb.stat().st_mtime < src.stat().st_mtime:
+        if not thumb.exists() or thumb.stat().st_mtime < _changed(src):
             thumb.parent.mkdir(parents=True, exist_ok=True)
             with Image.open(src) as im:
                 im = ImageOps.exif_transpose(im).convert("RGB")
@@ -469,9 +492,144 @@ class Studio:
                 if src is None:
                     missing.append(n)
                     continue
+                st = src.stat()
                 os.replace(src, dest / n)
+                if decision == "approve":
+                    # the clock for the undo window (pipeline.release waits undo_hold seconds)
+                    self._held[(slug, n)] = st.st_mtime
+                    now = time.time()
+                    os.utime(dest / n, (now, now))
                 moved.append(n)
         return {"moved": moved, "missing": missing, "counters": self.counters(ev)}
+
+    def undo(self, slug: str, name: str) -> dict:
+        """Z: an approved photo still waiting (undo_hold) or a rejected one goes back to review."""
+        ev = self.event(slug)
+        if not re.fullmatch(NAME_RE, name or ""):
+            raise StudioError("unknown photo")
+        with self.lock:
+            src = next((d / name for d in (ev.approved, ev.rejected) if (d / name).is_file()), None)
+            if src is None:
+                raise StudioError("Too late to undo: the photo is already on its way to the gallery."
+                                  if self.find_photo(slug, name) else "unknown photo")
+            ev.review.mkdir(parents=True, exist_ok=True)
+            os.replace(src, ev.review / name)
+            t = self._held.pop((slug, name), None)
+            if t:
+                os.utime(ev.review / name, (t, t))  # back to its place in the review order
+            led = Ledger(ev.state_db)
+            try:
+                row = led.by_output(name)
+                if row and row[1] == "rejected":
+                    led.set_status(row[0], "review")
+            finally:
+                led.close()
+        return {"name": name, "counters": self.counters(ev)}
+
+    # quick fix (V2.2) ------------------------------------------------------------
+    def _original(self, ev: Event, led: Ledger, name: str) -> Path:
+        """The camera JPEG behind a treated photo (kept in originals/)."""
+        e = led.get_edit(name)
+        if e and e.get("original"):
+            p = ev.root / e["original"]
+            if p.is_file():
+                return p
+        row = led.by_output(name)  # photos from before V2.2: find it by name, check by content
+        if row:
+            info = led.get(row[0])
+            src = info[1] if info else ""
+            stem, suf = Path(src).stem, Path(src).suffix
+            cands = [ev.originals / src] + sorted(ev.originals.glob(f"{glob_escape(stem)}_*{glob_escape(suf)}"))
+            for c in cands:
+                if c.is_file() and sha1_of(c) == row[0]:
+                    led.set_edit(name, str(c.relative_to(ev.root)))
+                    return c
+        raise StudioError("The camera original of this photo is not on this Mac, so it can't be adjusted.")
+
+    def _editable(self, ev: Event, name: str) -> Path:
+        if not re.fullmatch(NAME_RE, name or ""):
+            raise StudioError("unknown photo")
+        for d in (ev.review, ev.rejected):
+            if (d / name).is_file():
+                return d / name
+        raise StudioError("Only photos waiting for review (or rejected) can be adjusted.")
+
+    def _small_original(self, ev: Event, name: str) -> Path:
+        cache = ev.root / ".thumbs" / f"src{PREVIEW_EDGE}_{name}"
+        if not cache.exists():
+            led = Ledger(ev.state_db)
+            try:
+                orig = self._original(ev, led, name)
+            finally:
+                led.close()
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with Image.open(orig) as im:
+                im = ImageOps.exif_transpose(im).convert("RGB")
+                im.thumbnail((PREVIEW_EDGE, PREVIEW_EDGE), Image.LANCZOS)
+                tmp = cache.with_name("." + cache.name)
+                im.save(tmp, "JPEG", quality=92)
+                os.replace(tmp, cache)
+        return cache
+
+    def edit_info(self, slug: str, name: str) -> dict:
+        ev = self.event(slug)
+        led = Ledger(ev.state_db)
+        try:
+            e = led.get_edit(name) or {}
+        finally:
+            led.close()
+        try:
+            self._editable(ev, name)
+            editable = True
+        except StudioError:
+            editable = False
+        return {"name": name, "adjust": adjust.clean(e.get("adjust")), "preset": e.get("preset", ""),
+                "editable": editable}
+
+    def auto_adjust(self, slug: str, name: str) -> dict:
+        ev = self.event(slug)
+        self._editable(ev, name)
+        with Image.open(self._small_original(ev, name)) as im:
+            return {"adjust": adjust.auto(im)}
+
+    def adjust_preview(self, slug: str, name: str, values: dict) -> bytes:
+        """The photo with these slider values, Look and signature, small and fast (not saved)."""
+        import io
+        ev = self.event(slug)
+        self._editable(ev, name)
+        with Image.open(self._small_original(ev, name)) as im:
+            out = render(im, ev, values, long_edge=PREVIEW_EDGE)
+        buf = io.BytesIO()
+        out.save(buf, "JPEG", quality=85)
+        return buf.getvalue()
+
+    def adjust_photo(self, slug: str, name: str, values: dict, preset: str = "") -> dict:
+        """Treats the photo again from the camera original with these values (same name, same place)."""
+        ev = self.event(slug)
+        values = adjust.clean(values)
+        self._editable(ev, name)
+        led = Ledger(ev.state_db)
+        try:
+            orig = self._original(ev, led, name)
+        finally:
+            led.close()
+        tmp = ev.review / f".{name}.adjust.jpg"
+        treat_photo(orig, tmp, ev, values)
+        with self.lock:
+            try:
+                dst = self._editable(ev, name)
+            except StudioError:
+                tmp.unlink(missing_ok=True)  # approved meanwhile: it keeps the version Levi approved
+                raise
+            st = dst.stat()
+            os.replace(tmp, dst)
+            os.utime(dst, (st.st_atime, st.st_mtime))  # keeps its place in the review order
+            led = Ledger(ev.state_db)
+            try:
+                led.set_edit(name, adjust=values, preset=str(preset or "")[:40] if not adjust.is_neutral(values) else "")
+            finally:
+                led.close()
+        return {"name": name, "v": _version(dst), "adjust": values}
 
     # client SMS (Quo) ----------------------------------------------------------
     def sms_log(self, slug: str, limit: int = 50) -> list[dict]:
@@ -666,8 +824,8 @@ class Studio:
                 led = Ledger(ev.state_db)
                 st = pipeline.Stats()
                 try:
-                    pipeline.ingest(ev, led, st, settle)
-                    pipeline.release(ev, led, st)
+                    pipeline.ingest(ev, led, st, settle, self.adjust.active())
+                    pipeline.release(ev, led, st, self.undo_hold)
                 finally:
                     led.close()
                 done["treated"] = st.treated
@@ -682,7 +840,7 @@ class Studio:
                     if qe.slug != (ev.slug if ev else None) and qe.approved.is_dir():
                         led = Ledger(qe.state_db)
                         try:
-                            pipeline.release(qe, led, pipeline.Stats())
+                            pipeline.release(qe, led, pipeline.Stats(), self.undo_hold)
                         finally:
                             led.close()
                     work.append(qe)
@@ -737,5 +895,5 @@ class Studio:
         return {"camera": cam, "online": self.net.online, "active": ev.slug if ev else "",
                 "active_name": ev.name if ev else "", "setup": self.setup(),
                 "inbox_waiting": sum(1 for p in self.inbox.rglob("*") if p.is_file() and not p.name.startswith(".")),
-                "settings": self.settings(), "recaps": self.recaps,
+                "settings": self.settings(), "recaps": self.recaps, "preset": self.adjust.active(),
                 "version": __version__, "home": str(self.home)}

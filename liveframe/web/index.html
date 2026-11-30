@@ -51,7 +51,7 @@
   .tabs { display: flex; gap: 4px; margin: 18px 0 10px; align-items: center; }
   .tabs button { background: none; border: 0; padding: 6px 12px; border-radius: 8px; color: var(--soft); cursor: pointer; }
   .tabs button.on { background: var(--panel-2); color: var(--ink); }
-  .work { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; align-items: start; }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr) 460px; gap: 16px; align-items: start; }
   .grid-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
   .ph { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: #000; cursor: pointer; outline: 2px solid transparent; }
   .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -97,6 +97,15 @@
   .tips { margin: 10px 0 0; padding-left: 18px; color: var(--soft); font-size: 13px; }
   .log { width: 100%; border-collapse: collapse; font-size: 12.5px; } .log td { padding: 4px 8px 4px 0; border-top: 1px solid var(--line); }
   dialog.wide { width: min(980px, 96vw); }
+  .qf { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 10px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .pchip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 12.5px; color: var(--soft); }
+  .pchip kbd { margin-right: 4px; } .pchip.on { border-color: var(--yellow); color: var(--ink); box-shadow: 0 0 0 1px var(--yellow); }
+  .sl { display: grid; grid-template-columns: 92px minmax(0, 1fr) 64px; gap: 8px; align-items: center; font-size: 12.5px; }
+  .sl input { width: 100%; accent-color: var(--yellow); } .sl output { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
+  .plist { display: grid; gap: 4px; } .plist .row { justify-content: space-between; font-size: 12.5px; flex-wrap: nowrap; align-items: flex-start; } .plist .row > span { flex: 1; min-width: 0; }
+  .xbtn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0 4px; } .xbtn:hover { color: var(--red); }
+  .active-preset { font-size: 12.5px; color: var(--soft); } .active-preset b { color: var(--yellow); font-weight: 600; }
   @media (max-width: 1000px) { details.adv .grid { grid-template-columns: 1fr; } .drops, .pv { grid-template-columns: 1fr 1fr; } .work { grid-template-columns: 1fr; } .preview { position: static; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -258,7 +267,7 @@ async function renderEvent() {
     <div id="banner"></div>
     <div class="tabs">
       ${['review', 'sent', 'rejected'].map((f) => `<button data-f="${f}" class="${S.folder === f ? 'on' : ''}">${f === 'review' ? 'To review' : f === 'sent' ? 'In gallery' : 'Rejected'}</button>`).join('')}
-      <span style="margin-left:auto" class="row"><button class="btn" id="approve-all" title="Approve every photo waiting for review">Approve all</button></span>
+      <span style="margin-left:auto" class="row"><span class="active-preset" id="act-preset"></span><button class="btn" id="approve-all" title="Approve every photo waiting for review">Approve all</button></span>
     </div>
     <div class="work"><div id="grid"></div><div class="card preview" id="preview"></div></div>`;
   $('#back').onclick = (e) => { e.preventDefault(); go('events'); };
@@ -271,7 +280,8 @@ async function renderEvent() {
   $('#recap-btn').onclick = () => recapDialog(music);
   $('#approve-all').onclick = async () => { const names = S.photos.map((p) => p.name); if (!names.length || !confirm(`Approve all ${names.length} photos?`)) return; await decide(names, 'approve'); };
   document.querySelectorAll('.tabs [data-f]').forEach((b) => (b.onclick = () => { S.folder = b.dataset.f; S.sel = 0; renderEvent(); }));
-  paintEvent(); loadPhotos(true); loadSms();
+  paintEvent(); paintActivePreset(); loadPhotos(true); loadSms();
+  loadAdjust().then(paintActivePreset).catch(() => {});
 }
 
 async function loadSms() {
@@ -322,10 +332,11 @@ function paintGrid() {
   $('#approve-all').style.display = S.folder === 'review' && S.photos.length ? '' : 'none';
   if (!S.photos.length) {
     g.innerHTML = `<div class="empty">${S.folder === 'review' ? (S.ev.status === 'live' ? 'Waiting for photos from the camera…' : 'Press ▶ Play to start receiving photos.') : 'Nothing here yet.'}</div>`;
+    flushAdjust(); Q.name = null; $('#preview').dataset.name = '';
     $('#preview').innerHTML = `<p class="muted small">Select a photo to see it large.</p>${keysHelp()}`; return;
   }
   const acts = S.folder === 'review' ? `<button class="a" title="Approve (A)">✓</button><button class="r" title="Reject (R)">✕</button>` : S.folder === 'rejected' ? `<button class="a" title="Approve after all (A)">✓</button>` : '';
-  g.innerHTML = `<div class="grid-photos">${S.photos.map((p, i) => `<div class="ph ${i === S.sel ? 'sel' : ''}" data-i="${i}"><img loading="lazy" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=360" alt=""><div class="acts">${acts}</div></div>`).join('')}</div>`;
+  g.innerHTML = `<div class="grid-photos">${S.photos.map((p, i) => `<div class="ph ${i === S.sel ? 'sel' : ''}" data-i="${i}"><img loading="lazy" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=360&v=${p.v || 0}" alt=""><div class="acts">${acts}</div></div>`).join('')}</div>`;
   g.querySelectorAll('.ph').forEach((el) => {
     const i = +el.dataset.i;
     el.onclick = (e) => {
@@ -337,32 +348,193 @@ function paintGrid() {
   paintPreview();
 }
 
-const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject</div>`;
-function paintPreview() {
+const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · <kbd>A</kbd> approve · <kbd>R</kbd> reject${S.folder !== 'sent' ? ' · <kbd>E</kbd> adjust · <kbd>1</kbd>–<kbd>9</kbd> preset · <kbd>Z</kbd> undo' : ''}</div>`;
+const editableFolder = () => S.folder === 'review' || S.folder === 'rejected';
+
+// ── quick fix (V2.2): Auto, sliders, presets ───────────────────
+// Order on the Mac: adjustment → Look (LUT) → signature → size. The preview is small and not saved;
+// the photo itself is treated again from the camera original half a second after the last change.
+const SL = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['temperature', 'Temperature'], ['saturation', 'Saturation']];
+const Q = { name: null, adj: null, saved: null, preset: '', open: false, timer: null, pending: null, pvTimer: null, sliders: null, presets: [], active: '' };
+const U = [];  // undo stack: {type: 'decide', names, decision} | {type: 'adjust', name, prev, preset}
+const zeroAdj = () => Object.fromEntries(SL.map(([k]) => [k, 0]));
+const sameAdj = (a, b) => a && b && SL.every(([k]) => +a[k] === +b[k]);
+const fmtAdj = (k, v) => k === 'exposure' ? `${v > 0 ? '+' : ''}${(+v).toFixed(2)} EV` : `${v > 0 ? '+' : ''}${Math.round(v)}`;
+async function loadAdjust() { const d = await api('/api/adjust'); Q.sliders = d.sliders; Q.presets = d.presets; Q.active = d.active; }
+const activePreset = () => Q.presets.find((p) => p.id === Q.active);
+function paintActivePreset() {
+  const el = $('#act-preset'); if (!el) return;
+  const a = activePreset();
+  el.innerHTML = a ? `Preset on: <b>${esc(a.name)}</b> · new photos get it` : Q.sliders ? 'No preset · new photos come as shot' : '';
+  const chips = $('#q-chips'); if (chips) chips.innerHTML = presetChips();
+  const list = $('#q-plist'); if (list) list.innerHTML = presetList();
+  wireChips();
+}
+const presetChips = () => Q.presets.map((p) => `<button class="pchip ${p.id === Q.active ? 'on' : ''}" data-pid="${esc(p.id)}" title="Apply to this photo and to the next ones (${p.key})"><kbd>${p.key}</kbd>${esc(p.name)}</button>`).join('')
+  + (Q.presets.length ? `<button class="pchip ${Q.active ? '' : 'on'}" data-pid="" title="New photos come as shot (0)"><kbd>0</kbd>Off</button>` : '<span class="small muted">No presets yet: adjust a photo and save it as a preset (E).</span>');
+const presetList = () => Q.presets.length ? Q.presets.map((p) => `<div class="row"><span><kbd>${p.key}</kbd> ${esc(p.name)} <span class="muted">· ${SL.filter(([k]) => +p.adjust[k]).map(([k, n]) => `${n} ${fmtAdj(k, p.adjust[k])}`).join(', ') || 'no change'}</span></span><button class="xbtn" data-del="${esc(p.id)}" title="Delete preset">✕</button></div>`).join('') : '<span class="small muted">No presets yet.</span>';
+function wireChips() {
+  document.querySelectorAll('#q-chips [data-pid]').forEach((b) => (b.onclick = () => (b.dataset.pid ? usePreset(Q.presets.find((p) => p.id === b.dataset.pid)) : presetOff())));
+  document.querySelectorAll('#q-plist [data-del]').forEach((b) => (b.onclick = async () => {
+    const p = Q.presets.find((x) => x.id === b.dataset.del); if (!p || !confirm(`Delete the preset “${p.name}”?`)) return;
+    const d = await act(`/api/adjust/presets/${p.id}/delete`, {}); if (d) { Q.presets = d.presets; Q.active = d.active; paintActivePreset(); }
+  }));
+}
+
+function paintPreview(force) {
   const p = S.photos[S.sel]; if (!p) return;
+  const box = $('#preview');
+  if (!force && box.dataset.name === p.name && box.dataset.folder === S.folder) { document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' }); return; }
+  flushAdjust();
+  box.dataset.name = p.name; box.dataset.folder = S.folder;
+  const ed = editableFolder();
   const btns = S.folder === 'review' ? `<button class="btn green" id="pa">✓ Approve</button><button class="btn red" id="pr">✕ Reject</button>` : S.folder === 'rejected' ? `<button class="btn green" id="pa">✓ Approve after all</button>` : '';
-  $('#preview').innerHTML = `<img src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1200" alt=""><div class="row" style="margin-top:10px"><span class="small soft">${esc(p.name)}</span><span style="margin-left:auto" class="row">${btns}</span></div>${S.folder !== 'sent' ? keysHelp() : ''}`;
+  box.innerHTML = `<img id="big" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1200&v=${p.v || 0}" alt="">
+    <div class="row" style="margin-top:10px"><span class="small soft">${esc(p.name)}</span><span style="margin-left:auto" class="row">${btns}</span></div>
+    ${ed ? `<div class="qf">
+      <div class="row"><button class="btn" id="q-auto" title="Exposure, white balance and contrast in one click">✨ Auto</button><button class="btn" id="q-open" title="Adjust (E)">Adjust</button><button class="btn" id="q-reset" title="Back to the photo as shot">Reset</button><span class="small muted" id="q-state" style="margin-left:auto"></span></div>
+      <div class="chips" id="q-chips"></div>
+      <div id="q-panel" ${Q.open ? '' : 'hidden'}>
+        <div style="display:grid;gap:6px">${SL.map(([k, n]) => { const r = Q.sliders?.[k] || [-100, 100, 1]; return `<label class="sl"><span>${n}</span><input type="range" data-k="${k}" min="${r[0]}" max="${r[1]}" step="${r[2]}" value="0"><output id="o-${k}">0</output></label>`; }).join('')}</div>
+        <form class="row" id="q-save" style="margin-top:10px"><input type="text" name="name" placeholder="Preset name, e.g. Dark booth" maxlength="40" style="flex:1;min-width:0"><button class="btn">Save as preset</button></form>
+        <div class="small muted" style="margin:10px 0 4px">Presets (saved on this Mac, for every event)</div>
+        <div class="plist" id="q-plist"></div>
+      </div>
+    </div>` : ''}
+    ${S.folder !== 'sent' ? keysHelp() : ''}`;
   $('#pa')?.addEventListener('click', () => decide([p.name], 'approve'));
   $('#pr')?.addEventListener('click', () => decide([p.name], 'reject'));
   document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' });
+  Q.name = null;
+  if (!ed) return;
+  $('#q-auto').onclick = autoAdjust;
+  $('#q-open').onclick = togglePanel;
+  $('#q-reset').onclick = () => setAdj(zeroAdj(), '', true);
+  box.querySelectorAll('input[type=range]').forEach((r) => {
+    r.oninput = () => { if (!Q.name) return; Q.adj[r.dataset.k] = +r.value; Q.preset = ''; $('#o-' + r.dataset.k).textContent = fmtAdj(r.dataset.k, r.value); livePreview(); };
+    r.onchange = () => { scheduleCommit(); r.blur(); };
+  });
+  $('#q-save').onsubmit = async (e) => {
+    e.preventDefault(); const name = e.target.name.value.trim(); if (!name || !Q.adj) return;
+    const d = await act('/api/adjust/presets', { name, adjust: Q.adj }); if (!d) return;
+    const saved = d.presets.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    const a = await act('/api/adjust/active', { id: saved.id }); Object.assign(Q, { presets: (a || d).presets, active: (a || d).active, preset: saved.name });
+    e.target.name.value = ''; paintActivePreset(); toast(`Saved as preset ${saved.key} · on for the next photos`);
+  };
+  paintActivePreset();
+  loadEdit(p.name);
+}
+async function loadEdit(name) {
+  try {
+    if (!Q.sliders) await loadAdjust();
+    const d = await api(`/api/events/${S.slug}/edit?name=${encodeURIComponent(name)}`);
+    if (S.photos[S.sel]?.name !== name) return;
+    Q.name = name; Q.adj = { ...d.adjust }; Q.saved = { ...d.adjust }; Q.preset = d.preset;
+    paintSliders(); paintActivePreset();
+  } catch (e) { const st = $('#q-state'); if (st) st.textContent = e.message; }
+}
+function paintSliders() {
+  if (!Q.adj) return;
+  for (const [k] of SL) { const r = document.querySelector(`#preview input[data-k="${k}"]`); if (r) { r.value = Q.adj[k]; $('#o-' + k).textContent = fmtAdj(k, Q.adj[k]); } }
+  const st = $('#q-state'); if (st) st.textContent = sameAdj(Q.adj, zeroAdj()) ? 'As shot' : Q.preset ? `Preset: ${Q.preset}` : 'Adjusted';
+}
+function togglePanel() { Q.open = !Q.open; const pn = $('#q-panel'); if (pn) pn.hidden = !Q.open; }
+function livePreview() {
+  paintSliders();
+  clearTimeout(Q.pvTimer);
+  const name = Q.name, q = new URLSearchParams(Q.adj);
+  Q.pvTimer = setTimeout(() => {
+    const im = new Image();
+    im.onload = () => { const big = $('#big'); if (big && Q.name === name) big.src = im.src; };
+    im.src = `/adjust-preview/${S.slug}/${encodeURIComponent(name)}?${q}`;
+  }, 60);
+}
+function setAdj(adj, preset, commitNow) {
+  if (!Q.name) return;
+  Q.adj = { ...zeroAdj(), ...adj }; Q.preset = preset || '';
+  livePreview();
+  if (commitNow) { clearTimeout(Q.timer); Q.timer = null; commitAdjust(); } else scheduleCommit();
+}
+function scheduleCommit() { clearTimeout(Q.timer); Q.timer = setTimeout(() => { Q.timer = null; commitAdjust(); }, 500); }
+function flushAdjust() { if (Q.timer) { clearTimeout(Q.timer); Q.timer = null; return commitAdjust(); } return Q.pending || Promise.resolve(); }
+function commitAdjust(opts = {}) {
+  const name = Q.name, adj = { ...Q.adj }, prev = { ...Q.saved }, preset = Q.preset, prevPreset = Q.savedPreset || '';
+  if (!name || sameAdj(adj, prev)) return Q.pending || Promise.resolve();
+  const st = $('#q-state'); if (st) st.textContent = 'Saving…';
+  const run = async () => {
+    try {
+      const r = await api(`/api/events/${S.slug}/adjust`, { name, adjust: adj, preset });
+      if (!opts.noUndo) U.push({ type: 'adjust', name, prev, preset: prevPreset });
+      if (Q.name === name) { Q.saved = { ...r.adjust }; Q.savedPreset = preset; paintSliders(); }
+      const ph = S.photos.find((x) => x.name === name);
+      if (ph) { ph.v = r.v; const t = document.querySelector(`.ph[data-i="${S.photos.indexOf(ph)}"] img`); if (t) t.src = `/thumb/${S.slug}/${encodeURIComponent(name)}?s=360&v=${r.v}`; }
+    } catch (e) { toast(e.message, 5000); if (Q.name === name) paintSliders(); }
+  };
+  Q.pending = (Q.pending || Promise.resolve()).then(run);
+  return Q.pending;
+}
+async function autoAdjust() {
+  if (!Q.name) return;
+  const name = Q.name;
+  const d = await act(`/api/events/${S.slug}/auto?name=${encodeURIComponent(name)}`);
+  if (d && Q.name === name) setAdj(d.adjust, '', true);
+}
+async function usePreset(p) {
+  if (!p) return;
+  if (editableFolder() && Q.name) setAdj(p.adjust, p.name, true);
+  const d = await act('/api/adjust/active', { id: p.id }); if (d) { Q.presets = d.presets; Q.active = d.active; paintActivePreset(); }
+  toast(`Preset ${p.key} · ${p.name}: on for this photo and the next ones`);
+}
+async function presetOff() {
+  const d = await act('/api/adjust/active', { id: '' }); if (d) { Q.presets = d.presets; Q.active = d.active; paintActivePreset(); }
+  toast('Preset off: new photos come as shot');
 }
 
 async function decide(names, decision) {
   try {
+    if (Q.name && names.includes(Q.name)) await flushAdjust();  // approve the version on screen
     const r = await api(`/api/events/${S.slug}/decide`, { names, decision });
     const gone = new Set(r.moved);
+    if (r.moved.length) U.push({ type: 'decide', names: r.moved, decision });
     S.photos = S.photos.filter((p) => !gone.has(p.name));
     S.sel = Math.min(S.sel, Math.max(0, S.photos.length - 1));
     S.ev.counters = r.counters; paintEvent(); paintGrid();
   } catch (e) { toast(e.message, 4000); }
 }
+async function undo() {
+  await flushAdjust();
+  const u = U.pop(); if (!u) return toast('Nothing to undo');
+  if (u.type === 'adjust') {
+    try {
+      await api(`/api/events/${S.slug}/adjust`, { name: u.name, adjust: u.prev, preset: u.preset });
+      const i = S.photos.findIndex((p) => p.name === u.name);
+      if (i >= 0) { S.sel = i; }
+      await loadPhotos(true); paintPreview(true); toast('Adjustment undone');
+    } catch (e) { toast(e.message, 5000); }
+    return;
+  }
+  let back = 0, err = '';
+  for (const n of u.names) { try { await api(`/api/events/${S.slug}/undo`, { name: n }); back++; } catch (e) { err = e.message; } }
+  if (back) { await loadPhotos(true); const i = S.photos.findIndex((p) => p.name === u.names[0]); if (i >= 0) { S.sel = i; paintGrid(); } refreshEvent(); }
+  toast(err && !back ? err : `${back} photo${back > 1 ? 's' : ''} back to review` + (err ? ` (${err})` : ''), err ? 5000 : 2600);
+}
 
 document.addEventListener('keydown', (e) => {
-  if (S.route !== 'event' || $('#dlg').open || /input|select|textarea/i.test(e.target.tagName)) return;
+  if (S.route !== 'event' || $('#dlg').open || e.metaKey || e.ctrlKey || e.altKey) return;
+  const t = e.target, range = t.tagName === 'INPUT' && t.type === 'range';
+  if (/input|select|textarea/i.test(t.tagName) && !range) return;
+  if (range && e.key.startsWith('Arrow')) return;  // arrows move the slider
+  const k = e.key.toLowerCase(), cur = S.photos[S.sel];
   if (e.key === 'ArrowRight' && S.sel < S.photos.length - 1) { S.sel++; paintGrid(); e.preventDefault(); }
   else if (e.key === 'ArrowLeft' && S.sel > 0) { S.sel--; paintGrid(); e.preventDefault(); }
-  else if ((e.key === 'a' || e.key === 'A') && S.photos[S.sel] && S.folder !== 'sent') decide([S.photos[S.sel].name], 'approve');
-  else if ((e.key === 'r' || e.key === 'R' || e.key === 'x' || e.key === 'X') && S.photos[S.sel] && S.folder === 'review') decide([S.photos[S.sel].name], 'reject');
+  else if (k === 'a' && cur && S.folder !== 'sent') decide([cur.name], 'approve');
+  else if ((k === 'r' || k === 'x') && cur && S.folder === 'review') decide([cur.name], 'reject');
+  else if (k === 'e' && cur && editableFolder()) togglePanel();
+  else if (k === 'z') undo();
+  else if (/^[1-9]$/.test(e.key)) usePreset(Q.presets[+e.key - 1]);
+  else if (e.key === '0' && Q.presets.length) presetOff();
+  else return;
+  if (range) t.blur();
 });
 
 async function act(path, body) { try { return await api(path, body); } catch (e) { toast(e.message, 5000); return null; } }

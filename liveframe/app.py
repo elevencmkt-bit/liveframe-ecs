@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .adjust import SLIDERS, AdjustError
 from .config import ConfigError
 from .ftpserver import FTP_USER, CameraFTP, ftp_password
 from .looks import LookError
@@ -97,6 +98,14 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                                        "assets": studio.assets()})
                 if u.path == "/api/looks":
                     return self._json({"looks": studio.looks.all(), "assets": studio.assets()})
+                if u.path == "/api/adjust":
+                    return self._json({**studio.adjust.all(), "sliders": SLIDERS})
+                if len(parts) == 3 and parts[0] == "adjust-preview":
+                    jpg = studio.adjust_preview(parts[1], parts[2], q)
+                    return self._send(200, jpg, "image/jpeg")
+                if len(parts) == 4 and parts[:2] == ["api", "events"] and parts[3] in ("edit", "auto"):
+                    fn = studio.edit_info if parts[3] == "edit" else studio.auto_adjust
+                    return self._json(fn(parts[2], q.get("name", "")))
                 if u.path == "/api/setup":
                     return self._json(studio.setup())
                 if u.path == "/look-preview":
@@ -124,7 +133,7 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     f = studio.event(parts[1]).root / "recap" / f"{parts[1]}_recap.mp4"
                     return self._file(f, "video/mp4") if f.exists() else self._json({"error": "not found"}, 404)
                 return self._json({"error": "not found"}, 404)
-            except (StudioError, ConfigError, LookError) as exc:
+            except (StudioError, ConfigError, LookError, AdjustError) as exc:
                 return self._json({"error": str(exc)}, 400)
 
         do_HEAD = do_GET
@@ -154,6 +163,12 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 4 and parts[:2] == ["api", "looks"] and parts[3] == "delete":
                     studio.looks.delete(parts[2])
                     return self._json({"ok": True})
+                if parts == ["api", "adjust", "presets"]:
+                    return self._json(studio.adjust.save(str(body.get("name", "")), body.get("adjust") or {}))
+                if len(parts) == 5 and parts[:3] == ["api", "adjust", "presets"] and parts[4] == "delete":
+                    return self._json(studio.adjust.delete(parts[3]))
+                if parts == ["api", "adjust", "active"]:
+                    return self._json(studio.adjust.set_active(str(body.get("id") or "")))
                 if parts == ["api", "setup", "gallery"]:
                     g = body.get("gallery_default") or "hub"
                     if g not in ("hub", "folder"):
@@ -183,6 +198,14 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
                             raise StudioError("names must be a list")
                         return self._json(studio.decide(slug, names[:500], str(body.get("decision"))))
+                    if action == "undo":
+                        return self._json(studio.undo(slug, str(body.get("name", ""))))
+                    if action == "adjust":
+                        adj = body.get("adjust") or {}
+                        if not isinstance(adj, dict):
+                            raise StudioError("adjust must be an object")
+                        return self._json(studio.adjust_photo(slug, str(body.get("name", "")), adj,
+                                                              str(body.get("preset") or "")))
                     if action == "notify":
                         return self._json(studio.send_sms(slug, str(body.get("kind", "update"))))
                     if action == "recap":
@@ -191,7 +214,7 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     if action == "gallery":
                         return self._json(studio.refresh_gallery(slug))
                 return self._json({"error": "not found"}, 404)
-            except (StudioError, ConfigError, LookError, ValueError) as exc:
+            except (StudioError, ConfigError, LookError, AdjustError, ValueError) as exc:
                 return self._json({"error": str(exc)}, 400)
 
     return Handler

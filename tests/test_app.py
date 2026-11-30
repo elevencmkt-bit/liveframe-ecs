@@ -101,6 +101,7 @@ class Base(unittest.TestCase):
         self.quo = FakeQuo()
         os.environ["LIVEFRAME_SMS_URL"] = self.quo.url
         self.st = Studio()
+        self.st.undo_hold = 0  # V2.2: tests release approvals at once (test_v22 checks the undo window)
         self.st.save_settings(hub_url=self.hub.url)
         assets = self.st.home / "assets"
         samples.write_cube(assets / "warm.cube")

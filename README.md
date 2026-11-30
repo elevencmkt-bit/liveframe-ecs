@@ -1,5 +1,15 @@
 # LiveFrame ECS
 
+## V2.2 · Quick fix na revisão, com presets por local (30/11/2026)
+
+No painel da foto grande (To review / Rejected):
+- **✨ Auto**: um clique acerta exposição, balanço de branco e contraste (preenche os sliders, dá para ajustar depois).
+- **Adjust** (tecla `E`): Exposure, Contrast, Highlights, Shadows, Temperature, Saturation, com prévia na hora. **Reset** volta à foto como foi feita.
+- A foto é tratada de novo a partir do original da câmera meio segundo depois do último ajuste (mesmo nome, mesmo lugar na fila). Ordem: ajuste → Look (LUT) → assinatura → tamanho.
+- **Presets**: *Save as preset* com um nome ("Dark booth", "Bright aisle"…). Clique no preset ou tecla `1`–`9` aplica na foto e deixa o preset **ativo**: toda foto nova chega com ele até trocar ou desligar (`0` / *Off*). O preset ativo aparece sempre acima da grade. Ficam no Mac (`adjust_presets.json`) e servem para qualquer evento; até 9.
+- Atalhos: `A` aprova, `R` rejeita, `E` ajustes, `Z` desfaz (ajuste, rejeição, ou aprovação nos primeiros 5 s — a foto aprovada espera 5 s antes de ir para a galeria).
+- Foto já aprovada não muda mais (o cliente pode já ter visto).
+
 ## V2.1.1 · galeria criada sozinha no Hub (30/11/2026)
 
 - O Levi liga o app ao Hub **uma vez**: no Hub, Galleries → LiveFrame app → Connect LiveFrame; no app, Setup → 3 Gallery → cola a chave (`lfs_…`, fica no Keychain) → Connect.
