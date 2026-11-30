@@ -356,6 +356,39 @@ class TestCameraFTP(Base):
             ftp.stop()
 
 
+    def test_canon_nikon_dated_subfolders(self):
+        """Canon (EOS R) and Nikon (Z) create dated/camera folders on the server: the JPEG is picked up
+        from any depth, same names in two folders both survive, and their login shows Camera connected."""
+        ftp = CameraFTP(self.st.inbox, port=0, host="127.0.0.1", passive_ports=range(61050, 61100))
+        ftp.start()
+        self.st.camera = ftp.status
+        try:
+            from PIL import Image
+            cam = ftplib.FTP()
+            cam.connect("127.0.0.1", ftp.port, timeout=10)
+            cam.login(FTP_USER, ftp_password())
+            time.sleep(0.2)
+            self.assertTrue(self.st.state()["camera"]["connected"])
+            for folder in ("DCIM", "DCIM/100CANON", "20261130", "20261130/NIKON_Z6"):
+                cam.mkd(folder)
+            for i, path in enumerate(("DCIM/100CANON/IMG_0001.JPG", "20261130/NIKON_Z6/IMG_0001.JPG")):
+                buf = io.BytesIO()
+                Image.new("RGB", (800, 600), (120, 90 + 40 * i, 60)).save(buf, "JPEG")
+                buf.seek(0)
+                cam.storbinary(f"STOR {path}", buf)
+            cam.quit()
+            time.sleep(0.2)
+            self.assertEqual(self.st.state()["camera"]["files"], 2)
+            for p in self.st.inbox.rglob("*.JPG"):
+                os.utime(p, (time.time() - 30, time.time() - 30))
+            self.new_event()
+            self.st.set_status("orlando-expo", "live")
+            self.tick()
+            self.assertEqual(len(self.st.photos("orlando-expo")), 2)
+            self.assertEqual([p for p in self.st.inbox.rglob("*") if p.is_file()], [])
+        finally:
+            ftp.stop()
+
 class TestScreen(Base):
     def setUp(self):
         super().setUp()
