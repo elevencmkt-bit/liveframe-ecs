@@ -1,17 +1,15 @@
-"""Hourly notice: "+N new photos" + gallery link.
+"""Hourly notice: "{N} new photos" + gallery link, by SMS through Quo (sms.py).
 
-V1 never sends anything by itself. It builds the client message and a wa.me
-link already filled in; Levi opens it and presses send in WhatsApp
-(official WhatsApp Business API is V3).
+The app sends it by itself every hour while the event is live (only when there are new approved
+photos in the gallery), plus "Send update now" on screen. `liveframe notify` does the same from the
+terminal; with --dry-run it only shows the text.
 """
 from __future__ import annotations
 
-import platform
-import subprocess
 import time
-import urllib.parse
 from dataclasses import dataclass
 
+from . import sms
 from .config import Event
 from .state import Ledger
 
@@ -20,7 +18,6 @@ from .state import Ledger
 class Notice:
     count: int
     message: str
-    wa_link: str
 
 
 def build(event: Event, ledger: Ledger, now: float | None = None) -> Notice | None:
@@ -29,36 +26,20 @@ def build(event: Event, ledger: Ledger, now: float | None = None) -> Notice | No
     if n == 0:
         return None
     msg = event.notice_template.format(n=n, event=event.name, link=event.gallery_link)
-    q = urllib.parse.quote(msg)
-    wa = f"https://wa.me/{event.client_whatsapp}?text={q}" if event.client_whatsapp \
-        else f"https://wa.me/?text={q}"
-    return Notice(n, msg, wa)
+    return Notice(n, msg)
 
 
-def _mac_notify(title: str, text: str) -> None:
-    script = f'display notification {_q(text)} with title {_q(title)} sound name "Glass"'
-    subprocess.run(["osascript", "-e", script], check=False)
-
-
-def _q(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def run(event: Event, open_link: bool = False, now: float | None = None) -> Notice | None:
+def run(event: Event, dry_run: bool = False, now: float | None = None) -> Notice | None:
     ledger = Ledger(event.state_db)
     try:
         notice = build(event, ledger, now)
-        if notice is None:
-            return None
+        if notice is None or dry_run:
+            return notice
+        r = sms.send(event.client_mobile, notice.message)  # raises SMSError; nothing recorded then
         ledger.record_notice(notice.count, notice.message, now)
     finally:
         ledger.close()
-    log = event.root / "notices.log"
-    with open(log, "a", encoding="utf-8") as fh:
-        fh.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t+{notice.count}\t{notice.wa_link}\n")
-    if platform.system() == "Darwin":
-        _mac_notify("LiveFrame ECS", f"+{notice.count} new photos — open WhatsApp to send")
-        if open_link:
-            # Opens WhatsApp with the message filled in; Levi still presses send.
-            subprocess.run(["open", notice.wa_link], check=False)
+    sms.log_entry(event.root / "sms.log", event.client_mobile, "update", r["status"], "", notice.count)
+    with open(event.root / "notices.log", "a", encoding="utf-8") as fh:
+        fh.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t+{notice.count}\tSMS {event.client_mobile}\n")
     return notice

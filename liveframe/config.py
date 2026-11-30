@@ -10,6 +10,8 @@ CURATION_MODES = ("review", "all", "flagged")
 SIGNATURE_MODES = ("frame", "logo", "none")
 PUBLISH_BACKENDS = ("hub", "folder", "rclone")
 DEFAULT_HUB_URL = "https://hub.elevencreativestudio.com"
+DEFAULT_NOTICE = ("📸 {n} new photos from {event} are live: {link} — Eleven Creative Studio. "
+                  "Reply STOP to opt out.")
 
 
 class ConfigError(ValueError):
@@ -38,8 +40,8 @@ class Event:
     hub_url: str = DEFAULT_HUB_URL
     hub_key_ref: str = ""           # name of the gallery key in the Keychain (never the key itself)
     gallery_link: str = ""
-    client_whatsapp: str = ""       # digits only, with country code, e.g. 14075550123
-    notice_template: str = "📸 +{n} new photos from {event} are live in your gallery: {link}"
+    client_mobile: str = ""         # client's mobile for the SMS notices, E.164 (+14075550123)
+    notice_template: str = DEFAULT_NOTICE
     extra: dict = field(default_factory=dict)
 
     # folders -----------------------------------------------------------
@@ -118,12 +120,28 @@ def load_event(config_file: str | Path) -> Event:
         hub_url=str(pub.get("hub_url", DEFAULT_HUB_URL)).rstrip("/"),
         hub_key_ref=str(pub.get("hub_key_ref", "") or slug),
         gallery_link=pub.get("gallery_link", ""),
-        client_whatsapp=re.sub(r"\D", "", str(ntf.get("client_whatsapp", ""))),
-        notice_template=ntf.get("template", Event.notice_template),
+        # client_whatsapp: events saved before v2.1 (the number is the same mobile)
+        client_mobile=normalize_mobile(ntf.get("client_mobile") or ntf.get("client_whatsapp") or ""),
+        notice_template=_notice_template(ntf.get("template")),
         extra=raw,
     )
     validate(event)
     return event
+
+
+def normalize_mobile(value: str) -> str:
+    """Phone as E.164 (+14075550123). US numbers may come without the 1. '' when empty or invalid."""
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) == 10:
+        digits = "1" + digits
+    return "+" + digits if 11 <= len(digits) <= 15 else ""
+
+
+def _notice_template(value: str | None) -> str:
+    # The V1 WhatsApp text is replaced by the SMS text (with opt-out) for old event files.
+    if not value or value.startswith("📸 +{n} new photos from {event} are live in your gallery"):
+        return DEFAULT_NOTICE
+    return value
 
 
 def validate(e: Event) -> None:

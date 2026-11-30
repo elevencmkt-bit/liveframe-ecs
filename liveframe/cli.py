@@ -6,7 +6,7 @@
   once     events/x.toml           a single cycle (useful for checks)
   status   events/x.toml           counters for the event
   approve  events/x.toml [names]   review mode: release photos in review/ (all if no names)
-  notify   events/x.toml [--open]  hourly notice (run by launchd every hour)
+  notify   events/x.toml [--dry-run]  hourly SMS notice (the app sends it by itself)
   recap    events/x.toml --music track.m4a [--duration 45 --bpm 120]
   samples  folder/                 sample LUT / PNG / track for testing
 """
@@ -18,7 +18,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import notify, pipeline, recap, samples
+from . import notify, pipeline, recap, samples, sms
 from .config import load_event
 from .state import Ledger
 
@@ -37,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("names", nargs="*", help="file names in review/; none = all of them")
     p = sub.add_parser("notify")
     p.add_argument("event")
-    p.add_argument("--open", action="store_true", help="open WhatsApp with the text filled in")
+    p.add_argument("--dry-run", action="store_true", help="only show the text, send nothing")
     p = sub.add_parser("recap")
     p.add_argument("event")
     p.add_argument("--music")
@@ -86,9 +86,14 @@ def main(argv: list[str] | None = None) -> int:
         n = pipeline.approve(event, a.names)
         print(f"{n} photo(s) moved to approved/; the running loop publishes them")
     elif a.cmd == "notify":
-        n = notify.run(event, open_link=a.open)
+        try:
+            n = notify.run(event, dry_run=a.dry_run)
+        except sms.SMSError as exc:
+            print(f"SMS not sent: {exc}")
+            return 1
         print("no new photos since last notice" if n is None
-              else f"+{n.count}\n{n.message}\n{n.wa_link}")
+              else f"{n.count} new\n{n.message}\n" + ("(dry run: not sent)" if a.dry_run
+                                                         else f"SMS sent to {event.client_mobile}"))
     elif a.cmd == "recap":
         out = Path(a.out) if a.out else event.root / "recap" / f"{event.slug}_recap.mp4"
         rep = recap.build(event.video, out, Path(a.music) if a.music else None, event.lut,
