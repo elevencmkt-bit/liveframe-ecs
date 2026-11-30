@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Hourly notice. Replace REPO and EVENT, then:
+<!-- Hourly SMS notice for the terminal version only (the LiveFrame app sends it by itself). Replace REPO and EVENT, then:
      cp launchd/com.ecs.liveframe.notify.plist ~/Library/LaunchAgents/
      launchctl load ~/Library/LaunchAgents/com.ecs.liveframe.notify.plist
      Remove after the event: launchctl unload ... -->
@@ -12,7 +12,7 @@
   <array>
     <string>/usr/bin/env</string><string>python3</string>
     <string>-m</string><string>liveframe</string>
-    <string>notify</string><string>events/EVENT.toml</string><string>--open</string>
+    <string>notify</string><string>events/EVENT.toml</string>
   </array>
   <key>StartInterval</key><integer>3600</integer>
   <key>StandardOutPath</key><string>/tmp/liveframe-notify.log</string>

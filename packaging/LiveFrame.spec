@@ -46,6 +46,6 @@ app = BUNDLE(
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "© Eleven Creative Studio",
         "NSLocalNetworkUsageDescription": "LiveFrame receives photos from the camera over the local Wi-Fi (FTP).",
-        "NSAppleEventsUsageDescription": "LiveFrame shows notifications and opens WhatsApp for the hourly notice.",
+        "NSAppleEventsUsageDescription": "LiveFrame shows notifications on the Mac.",
     },
 )

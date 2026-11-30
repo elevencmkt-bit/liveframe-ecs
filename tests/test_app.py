@@ -13,12 +13,14 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from liveframe import samples
+from fakequo import QUO_KEY, FakeQuo
+from liveframe import samples, sms
 from liveframe.app import make_handler
 from liveframe.ftpserver import FTP_USER, CameraFTP, ftp_password
 from liveframe.studio import Studio, StudioError
 
 KEY = "lf_" + "k" * 32
+STUDIO = "lfs_" + "s" * 32
 
 
 class FakeHub:
@@ -28,6 +30,8 @@ class FakeHub:
         self.files: dict[str, bytes] = {}
         self.posts = 0
         self.lose_next_response = False
+        self.events: dict[str, dict] = {}   # V2.1.1: galleries made by the app (event id → request)
+        self.down = False                   # the Hub can't be reached / answers 503
         hub = self
 
         class H(BaseHTTPRequestHandler):
@@ -43,12 +47,27 @@ class FakeHub:
                 self.wfile.write(body)
 
             def do_GET(self):
+                if hub.down:
+                    return self._out(503, {"error": "down"})
+                if self.path == "/api/liveframe/studio":
+                    ok = self.headers.get("authorization") == f"Bearer {STUDIO}"
+                    return self._out(200 if ok else 401, {"ok": True, "name": "LiveFrame"} if ok else {"error": "invalid key"})
                 if self.headers.get("authorization") != f"Bearer {KEY}":
                     return self._out(401, {"error": "invalid key"})
                 self._out(200, {"title": "Expo", "published": True, "status": "publicada",
                                 "link": "https://hub.example/g/expo-abc123"})
 
             def do_POST(self):
+                if hub.down:
+                    return self._out(503, {"error": "down"})
+                if self.path == "/api/liveframe/event":
+                    if self.headers.get("authorization") != f"Bearer {STUDIO}":
+                        return self._out(401, {"error": "invalid key"})
+                    body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))))
+                    existed = body["event"] in hub.events
+                    hub.events[body["event"]] = body
+                    return self._out(200 if existed else 201, {"key": KEY, "link": "https://hub.example/g/expo-abc123",
+                                                               "id": "g1", "existed": existed})
                 if self.headers.get("authorization") != f"Bearer {KEY}":
                     return self._out(401, {"error": "invalid key"})
                 name = urllib.request.unquote(self.headers.get("x-file-name", ""))
@@ -73,11 +92,14 @@ class FakeHub:
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        self.env = {k: os.environ.get(k) for k in ("LIVEFRAME_HOME", "LIVEFRAME_SECRETS", "LIVEFRAME_HUB_KEY")}
+        self.env = {k: os.environ.get(k) for k in ("LIVEFRAME_HOME", "LIVEFRAME_SECRETS", "LIVEFRAME_HUB_KEY",
+                                                   "LIVEFRAME_SMS_URL")}
         os.environ["LIVEFRAME_HOME"] = str(self.tmp / "LiveFrame")
         os.environ["LIVEFRAME_SECRETS"] = "file"
         os.environ.pop("LIVEFRAME_HUB_KEY", None)
         self.hub = FakeHub()
+        self.quo = FakeQuo()
+        os.environ["LIVEFRAME_SMS_URL"] = self.quo.url
         self.st = Studio()
         self.st.save_settings(hub_url=self.hub.url)
         assets = self.st.home / "assets"
@@ -86,6 +108,7 @@ class Base(unittest.TestCase):
 
     def tearDown(self):
         self.hub.stop()
+        self.quo.stop()
         for k, v in self.env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -96,7 +119,7 @@ class Base(unittest.TestCase):
     def new_event(self, **over):
         data = {"name": "Orlando Expo", "client": "Acme", "lut": "warm.cube", "signature": "frame.png",
                 "signature_mode": "frame", "long_edge": "1200", "curation": "review",
-                "client_whatsapp": "+1 (407) 555-0123", "backend": "hub", "hub_key": KEY}
+                "client_mobile": "(407) 555-0123", "backend": "hub", "hub_key": KEY}
         data.update(over)
         return self.st.save_event(data)
 
@@ -121,7 +144,7 @@ class TestEvents(Base):
         self.assertEqual(ev["status"], "draft")
         self.assertTrue(ev["hub_key"])
         self.assertEqual(ev["gallery_link"], "https://hub.example/g/expo-abc123")  # asked the Hub
-        self.assertEqual(ev["client_whatsapp"], "14075550123")
+        self.assertEqual(ev["client_mobile"], "+14075550123")
         toml = (self.st.home / "events" / "orlando-expo.toml").read_text()
         self.assertNotIn(KEY, toml)
         self.assertNotIn(KEY, json.dumps(self.st.events()))
@@ -136,7 +159,7 @@ class TestEvents(Base):
 
     def test_validation(self):
         with self.assertRaises(StudioError):
-            self.new_event(hub_key="")          # Hub gallery needs its key
+            self.new_event(client_mobile="12345")  # not a phone number
         with self.assertRaises(StudioError):
             self.new_event(hub_key="password")  # not a LiveFrame key
         with self.assertRaises(StudioError):
@@ -187,14 +210,23 @@ class TestLiveFlow(Base):
         self.assertEqual(sorted(self.hub.files), sorted(names[:3]))
         c = self.st.summary(self.st.event(slug))["counters"]
         self.assertEqual((c["review"], c["queue"], c["sent"], c["rejected"]), (0, 0, 3, 1))
-        n = self.st.notify(slug)
+        with self.assertRaises(StudioError):
+            self.st.send_sms(slug)  # SMS not connected yet: says so, sends nothing
+        sms.save_key(QUO_KEY)
+        n = self.st.send_sms(slug)
         self.assertEqual(n["count"], 3)
-        self.assertIn("+3 new photos from Orlando Expo", n["message"])
-        self.assertIn("hub.example/g/expo-abc123", n["message"])
-        self.assertTrue(n["wa_link"].startswith("https://wa.me/14075550123?text="))
-        self.assertEqual(self.st.notify(slug)["count"], 0)  # nothing new since
-        start = self.st.notify(slug, "start")
+        self.assertEqual(n["message"], "📸 3 new photos from Orlando Expo are live: https://hub.example/g/expo-abc123"
+                                       " — Eleven Creative Studio. Reply STOP to opt out.")
+        self.assertEqual(self.quo.sent[-1], {"content": n["message"], "from": "+16893610311",
+                                             "to": ["+14075550123"]})
+        self.assertEqual(self.st.send_sms(slug)["count"], 0)  # nothing new since
+        self.assertEqual(len(self.quo.sent), 1)
+        start = self.st.send_sms(slug, "start")
         self.assertIn("live photo gallery", start["message"])
+        log = self.st.sms_log(slug)
+        self.assertEqual([(x["kind"], x["status"], x["to"]) for x in log],
+                         [("start", "queued", "+14075550123"), ("update", "queued", "+14075550123"),
+                          ("update", "failed", "+14075550123")])
 
     def test_offline_queue_drains_without_duplicates(self):
         self.new_event()
@@ -355,8 +387,14 @@ class TestScreen(Base):
         self.assertEqual(state["active"], "orlando-expo")
         ev = json.loads(self.call("/api/events/orlando-expo")[1])
         self.assertEqual(ev["counters"]["sent"], 1)
+        sms.save_key(QUO_KEY)
         code, body = self.call("/api/events/orlando-expo/notify", {"kind": "update"})
-        self.assertEqual(json.loads(body)["count"], 1)
+        self.assertEqual(code, 400)  # this event has no client mobile
+        self.call("/api/events/orlando-expo/edit", {"name": "Orlando Expo", "client_mobile": "+1 407 555 0123",
+                                                     "lut": "warm.cube", "signature": "frame.png"})
+        code, body = self.call("/api/events/orlando-expo/notify", {"kind": "update"})
+        self.assertEqual((code, json.loads(body)["count"]), (200, 1), body)
+        self.assertEqual(len(json.loads(self.call("/api/events/orlando-expo/sms")[1])["log"]), 1)
         self.assertEqual(self.call("/thumb/orlando-expo/..%2F..%2Fsettings.json")[0], 404)
 
 

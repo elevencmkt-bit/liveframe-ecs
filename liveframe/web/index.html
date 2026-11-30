@@ -69,16 +69,44 @@
   dialog::backdrop { background: rgba(0,0,0,.6); }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--panel-2); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; display: none; z-index: 20; }
   code { background: var(--panel-2); padding: 1px 6px; border-radius: 4px; }
-  @media (max-width: 1000px) { .work { grid-template-columns: 1fr; } .preview { position: static; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
+  details.adv { grid-column: 1 / -1; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  details.adv summary { cursor: pointer; color: var(--soft); }
+  details.adv .grid { margin-top: 12px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 16px; }
+  .look img { width: 100%; aspect-ratio: 3/2; object-fit: cover; border-radius: 8px; background: #000; display: block; }
+  .pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .pick label { border: 1px solid var(--line); border-radius: 10px; padding: 6px; cursor: pointer; display: block; }
+  .pick label:has(input:checked) { border-color: var(--yellow); box-shadow: 0 0 0 1px var(--yellow); }
+  .pick input { position: absolute; opacity: 0; pointer-events: none; }
+  .pick img { width: 100%; aspect-ratio: 3/2; object-fit: cover; border-radius: 6px; display: block; background: #000; }
+  .pick b { display: block; font-size: 13px; margin-top: 4px; }
+  .drops { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .drop { border: 1.5px dashed #3a404a; border-radius: 10px; padding: 12px; text-align: center; min-height: 92px; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+  .drop.over { border-color: var(--yellow); background: #1d1a0c; }
+  .drop.has { border-style: solid; border-color: #166534; }
+  .drop .fn { font-size: 12.5px; word-break: break-all; }
+  .pv { display: grid; grid-template-columns: 1.5fr 1.5fr 1fr 1fr; gap: 8px; align-items: end; }
+  .pv figure { margin: 0; } .pv img { width: 100%; border-radius: 6px; display: block; background: #000; }
+  .pv figcaption { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+  .steps { display: grid; gap: 12px; margin-top: 16px; max-width: 860px; }
+  .step h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .num { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--panel-2); border: 1px solid var(--line); font-size: 13px; }
+  .num.done { background: #14532d; border-color: #16a34a; color: #bbf7d0; }
+  .big { font-size: 20px; font-weight: 600; letter-spacing: .02em; }
+  table.cam { border-collapse: collapse; margin-top: 10px; } table.cam td { padding: 6px 14px 6px 0; vertical-align: middle; }
+  .tips { margin: 10px 0 0; padding-left: 18px; color: var(--soft); font-size: 13px; }
+  .log { width: 100%; border-collapse: collapse; font-size: 12.5px; } .log td { padding: 4px 8px 4px 0; border-top: 1px solid var(--line); }
+  dialog.wide { width: min(980px, 96vw); }
+  @media (max-width: 1000px) { details.adv .grid { grid-template-columns: 1fr; } .drops, .pv { grid-template-columns: 1fr 1fr; } .work { grid-template-columns: 1fr; } .preview { position: static; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <div class="brand"><b>LiveFrame</b> ECS <span id="ver" class="muted small" style="letter-spacing:0;text-transform:none;font-weight:500"></span></div>
-  <nav><button id="nav-events" class="on">Events</button><button id="nav-settings">Settings</button></nav>
+  <nav><button id="nav-events" class="on">Events</button><button id="nav-looks">Looks</button><button id="nav-setup">Setup</button></nav>
   <div class="pills">
     <span class="pill" id="pill-camera"><i class="dot"></i><span>Camera</span></span>
-    <span class="pill" id="pill-net"><i class="dot"></i><span>Internet</span></span>
+    <span class="pill" id="pill-net"><i class="dot"></i><span>Online</span></span>
     <span class="pill" id="pill-active"><i class="dot"></i><span>No live event</span></span>
   </div>
 </header>
@@ -106,24 +134,27 @@ async function pollState() {
     const st = S.state = await api('/api/state');
     const cam = st.camera || {};
     if (st.version) $('#ver').textContent = 'v' + st.version;
-    setPill('#pill-camera', cam.connected ? 'ok' : cam.disabled ? 'bad' : '', cam.connected ? `Camera connected${cam.address ? ' · ' + cam.address : ''}` : cam.disabled ? 'FTP off · use cable' : 'Camera not connected');
-    setPill('#pill-net', st.online ? 'ok' : 'bad', st.online ? 'Internet' : 'Offline · queue waits');
-    setPill('#pill-active', st.active ? 'ok' : '', st.active ? `Live: ${st.active}` : 'No live event');
+    setPill('#pill-camera', cam.connected ? 'ok' : cam.disabled ? 'bad' : '', cam.connected ? 'Camera connected ✓' : cam.disabled ? 'Camera: use the cable' : 'Camera not connected');
+    setPill('#pill-net', st.online ? 'ok' : 'bad', st.online ? 'Online ✓' : 'Offline · photos wait');
+    setPill('#pill-active', st.active ? 'ok' : '', st.active ? `Live: ${st.active_name || st.active}` : 'No live event');
+    if (S.route === 'setup' && st.setup) paintSetupChecks(st.setup);
   } catch { setPill('#pill-camera', 'bad', 'App stopped'); }
 }
-const assetsDir = () => (S.state?.home || '~/LiveFrame') + '/assets';
 function setPill(sel, cls, text) { const p = $(sel); p.querySelector('.dot').className = 'dot ' + cls; p.querySelector('span').textContent = text; }
+const assetsDir = () => (S.state?.home || '~/LiveFrame') + '/assets';
+const setupDone = (x) => x && x.camera && x.look && x.gallery && x.sms;
 
 // ── routing ───────────────────────────────────────────────────
 function go(route, slug) { S.route = route; S.slug = slug || null; S.folder = 'review'; S.sel = 0; S.photos = []; location.hash = slug ? `#/${route}/${slug}` : `#/${route}`; render(); }
 $('#nav-events').onclick = () => go('events');
-$('#nav-settings').onclick = () => go('settings');
-function readHash() { const [, r, s] = location.hash.split('/'); if (r) { S.route = r; S.slug = s || null; } }
+$('#nav-looks').onclick = () => go('looks');
+$('#nav-setup').onclick = () => go('setup');
+function readHash() { const [, r, s] = location.hash.split('/'); if (r) { S.route = r === 'settings' ? 'setup' : r; S.slug = s || null; } }
 
 async function render() {
-  $('#nav-events').classList.toggle('on', S.route !== 'settings');
-  $('#nav-settings').classList.toggle('on', S.route === 'settings');
-  if (S.route === 'settings') return renderSettings();
+  for (const r of ['events', 'looks', 'setup']) $('#nav-' + r).classList.toggle('on', r === S.route || (r === 'events' && S.route === 'event'));
+  if (S.route === 'setup') return renderSetup();
+  if (S.route === 'looks') return renderLooks();
   if (S.route === 'event' && S.slug) return renderEvent();
   return renderEvents();
 }
@@ -131,12 +162,14 @@ async function render() {
 // ── events list ───────────────────────────────────────────────
 async function renderEvents() {
   const d = S.data = await api('/api/events');
+  const su = S.state?.setup || await api('/api/setup');
   $('#view').innerHTML = `
     <div class="row"><h1>Events</h1><button class="btn primary" id="new" style="margin-left:auto">+ New event</button></div>
+    ${setupDone(su) ? '' : `<div class="banner">First time here? <a href="#/setup">Finish the setup</a> (camera, Look, gallery, SMS) — 4 short steps.</div>`}
     ${d.events.length ? `<div class="events">${d.events.map((e) => `
       <div class="card event" data-slug="${esc(e.slug)}">
         <div class="row"><b>${esc(e.name)}</b><span class="chip ${esc(e.status)}" style="margin-left:auto">${esc(e.status)}</span></div>
-        <div class="muted small">${esc(e.client || '—')} · ${e.backend === 'hub' ? 'Hub gallery' : 'Drive (fallback)'}${e.created ? ' · ' + new Date(e.created * 1000).toLocaleDateString() : ''}</div>
+        <div class="muted small">${esc(e.client || '—')}${e.look_name ? ' · ' + esc(e.look_name) : ''} · ${e.backend === 'hub' ? 'Hub gallery' : 'Drive folder'}${e.created ? ' · ' + new Date(e.created * 1000).toLocaleDateString() : ''}</div>
         ${e.error ? `<div class="err small">${esc(e.error)}</div>` : `<div class="stats">${stat('Review', e.counters.review)}${stat('Queue', e.counters.queue)}${stat('Sent', e.counters.sent)}${stat('Rejected', e.counters.rejected)}</div>`}
       </div>`).join('')}</div>` : `<div class="empty" style="margin-top:16px">No events yet. Create one, connect the camera and press play.</div>`}`;
   $('#new').onclick = () => eventForm();
@@ -146,42 +179,48 @@ const stat = (k, v, hot) => `<div class="stat" ${hot ? 'style="box-shadow:0 0 0 
 
 // ── new / edit event ──────────────────────────────────────────
 async function eventForm(ev) {
+  const [{ looks }, su] = await Promise.all([api('/api/looks'), api('/api/setup')]);
   const d = S.data || (S.data = await api('/api/events'));
-  const a = d.assets, p = d.presets;
-  const opt = (list, cur, none) => `${none ? `<option value="">${none}</option>` : ''}${list.map((f) => `<option ${f === cur ? 'selected' : ''}>${esc(f)}</option>`).join('')}`;
-  const v = ev || p[0] || {};
-  const dlg = $('#dlg');
+  const last = d.presets.find((x) => x.look) || {};
+  const ready = looks.filter((l) => !l.missing.length);
+  const curLook = ev ? ev.look : (last.look && ready.some((l) => l.slug === last.look) ? last.look : ready[0]?.slug);
+  const backend = ev?.backend || su.gallery_default || 'hub';
+  const dlg = $('#dlg'); dlg.classList.add('wide');
   dlg.innerHTML = `
     <h2>${ev ? 'Edit event' : 'New event'}</h2>
     <form class="grid" id="ef">
-      ${!ev && p.length ? `<label class="full"><span>Start from a past event (look + delivery)</span><select id="preset"><option value="">—</option>${p.map((x, i) => `<option value="${i}" ${i === 0 ? 'selected' : ''}>${esc(x.from)}</option>`).join('')}</select></label>` : ''}
       <label><span>Event name</span><input type="text" name="name" required value="${esc(ev?.name || '')}" placeholder="Orlando Expo 2027"></label>
       <label><span>Client</span><input type="text" name="client" value="${esc(ev?.client || '')}" placeholder="Booth / brand"></label>
-      <label><span>LUT (.cube) — approved look</span><select name="lut">${opt(a.lut, v.lut, 'None')}</select></label>
-      <label><span>Output size (long edge)</span><select name="long_edge">${[2048, 2560, 1600].map((n) => `<option ${+v.long_edge === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <label><span>Event signature (PNG)</span><select name="signature">${opt(a.signature, v.signature, 'None')}</select></label>
-      <label><span>Signature style</span><select name="signature_mode">${['frame', 'logo', 'none'].map((m) => `<option ${v.signature_mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
-      <label><span>Signature for vertical photos (optional)</span><select name="signature_portrait">${opt(a.signature, '', 'Same as above')}</select></label>
-      <label><span>Curation</span><select name="curation"><option value="review" ${v.curation !== 'all' ? 'selected' : ''}>Review — I approve each photo</option><option value="all" ${v.curation === 'all' ? 'selected' : ''}>All — publish everything</option></select></label>
-      <label><span>Client WhatsApp (with country code)</span><input type="text" name="client_whatsapp" value="${esc(ev?.client_whatsapp || '')}" placeholder="1 407 555 0123"></label>
-      <label><span>Gallery</span><select name="backend" id="backend"><option value="hub" ${v.backend !== 'folder' ? 'selected' : ''}>Hub gallery (standard)</option><option value="folder" ${v.backend === 'folder' ? 'selected' : ''}>Drive folder (fallback)</option></select></label>
-      <label class="full hubf"><span>Hub gallery LiveFrame key ${ev?.hub_key ? '(saved in Keychain — paste only to replace)' : ''}</span><input type="password" name="hub_key" autocomplete="off" placeholder="lf_… (Hub → Galleries → the gallery → LiveFrame → Create key)"></label>
-      <label class="full drivef"><span>Drive for desktop folder</span><input type="text" name="target" placeholder="~/Library/CloudStorage/GoogleDrive-…/My Drive/LiveFrame/Event"></label>
-      <label class="full drivef"><span>Gallery link to send the client</span><input type="text" name="gallery_link" value="${esc(ev?.backend === 'folder' ? ev.gallery_link : '')}" placeholder="https://drive.google.com/drive/folders/…"></label>
-      <p class="full muted small">Files go in <code>${esc(assetsDir())}</code> (LUTs, PNGs, tracks). The key is stored in the Mac's Keychain, never in a file.</p>
+      <div class="full"><span class="small muted" style="display:block;margin-bottom:6px">Look</span>
+        ${looks.length ? `<div class="pick">${looks.map((l) => `<label title="${l.missing.length ? 'Missing: ' + esc(l.missing.join(', ')) : ''}" style="${l.missing.length ? 'opacity:.45' : ''}"><input type="radio" name="look" value="${esc(l.slug)}" ${l.slug === curLook ? 'checked' : ''} ${l.missing.length ? 'disabled' : ''}>${l.missing.length ? '<div class="empty" style="padding:22px 4px;font-size:11.5px">file missing</div>' : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}<b>${esc(l.name)}</b></label>`).join('')}</div>` : ''}
+        ${ev && !ev.look && ev.lut ? `<p class="muted small">This event uses ${esc(ev.lut)} / ${esc(ev.signature || 'no signature')} (from before Looks). Pick a Look to change it, or leave it as is.</p>` : ''}
+        ${!ready.length ? `<p class="err small">No Look ready yet. <a href="#/looks" id="tolooks">Create one in Looks</a>.</p>` : ''}
+      </div>
+      <label class="full"><span>Client mobile (SMS)</span><input type="text" name="client_mobile" value="${esc(ev?.client_mobile || '')}" placeholder="+1 407 555 0123"></label>
+      <details class="adv"><summary>Advanced</summary>
+        <div class="grid">
+          <label><span>Curation</span><select name="curation"><option value="review" ${ev?.curation !== 'all' ? 'selected' : ''}>Review — I approve each photo</option><option value="all" ${ev?.curation === 'all' ? 'selected' : ''}>All — publish everything</option></select></label>
+          <label><span>Output size (long edge)</span><select name="long_edge"><option value="">Look's size</option>${[2048, 2560, 1600].map((n) => `<option ${ev?.long_edge_custom && +ev.long_edge === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <label><span>Gallery</span><select name="backend" id="backend"><option value="hub" ${backend !== 'folder' ? 'selected' : ''}>Hub gallery (standard)</option><option value="folder" ${backend === 'folder' ? 'selected' : ''}>Drive folder</option></select></label>
+          ${su.hub_linked && !ev?.hub_key ? `<p class="hubf muted small full">The Hub creates this event's gallery by itself ✓</p>` : ''}
+          <label class="hubf${su.hub_linked && !ev?.hub_key ? ' keyf' : ''}"><span>Hub gallery key ${ev?.hub_key ? '— saved ✓ (paste only to replace)' : ''}</span><input type="password" name="hub_key" autocomplete="off" placeholder="lf_… (Hub → Galleries → the gallery → LiveFrame)"></label>
+          <label class="full drivef"><span>Drive for desktop folder</span><input type="text" name="target" value="${esc(ev?.target || '')}" placeholder="~/Library/CloudStorage/GoogleDrive-…/My Drive/LiveFrame/Event"></label>
+          <label class="full drivef"><span>Gallery link to send the client</span><input type="text" name="gallery_link" value="${esc(ev?.backend === 'folder' ? ev.gallery_link : '')}" placeholder="https://drive.google.com/drive/folders/…"></label>
+        </div>
+      </details>
       <div class="full row"><span class="err" id="ferr"></span><button type="button" class="btn" id="cancel" style="margin-left:auto">Cancel</button><button class="btn primary">${ev ? 'Save' : 'Create event'}</button></div>
     </form>`;
   const f = $('#ef', dlg);
-  const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
+  const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn && !x.classList.contains('keyf') ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
   f.backend.onchange = sync; sync();
-  $('#preset', dlg)?.addEventListener('change', (e) => { const x = p[e.target.value]; if (!x) return; for (const k of ['lut', 'signature', 'signature_mode', 'long_edge', 'curation', 'backend']) if (f[k] && x[k] != null) f[k].value = x[k]; sync(); });
+  $('#tolooks', dlg)?.addEventListener('click', () => dlg.close());
   $('#cancel', dlg).onclick = () => dlg.close();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
     try {
       const r = await api(ev ? `/api/events/${ev.slug}/edit` : '/api/events', body);
-      dlg.close(); S.data = null; toast(ev ? 'Saved' : 'Event created'); go('event', r.slug);
+      dlg.close(); S.data = null; toast(ev ? 'Saved ✓' : 'Event created ✓'); go('event', r.slug);
     } catch (er) { $('#ferr', dlg).textContent = er.message; }
   };
   dlg.showModal();
@@ -205,14 +244,15 @@ async function renderEvent() {
     <div class="live-top" style="margin-top:14px">
       <div class="stats" id="stats"></div>
       <div class="card" style="min-width:320px;flex:1">
-        <div class="small muted">Client gallery ${ev.backend === 'hub' ? '(Hub)' : '(Drive fallback)'}</div>
+        <div class="small muted">Client gallery ${ev.backend === 'hub' ? '(Hub)' : '(Drive)'} · SMS to ${ev.client_mobile ? esc(fmtPhone(ev.client_mobile)) : '<a href="#" id="addmob">add the client mobile</a>'}</div>
         <div id="glink" class="small" style="word-break:break-all;margin:4px 0 10px"></div>
         <div class="row">
           <button class="btn" id="start-msg">Send gallery link</button>
-          <button class="btn" id="notify">Notify client</button>
+          <button class="btn" id="notify">Send update now</button>
           <button class="btn" id="recap-btn">Build recap</button>
         </div>
         <div id="qinfo" class="small muted" style="margin-top:8px"></div>
+        <details style="margin-top:8px"><summary class="small soft" style="cursor:pointer">SMS sent</summary><div id="smslog" style="margin-top:6px"></div></details>
       </div>
     </div>
     <div id="banner"></div>
@@ -222,7 +262,8 @@ async function renderEvent() {
     </div>
     <div class="work"><div id="grid"></div><div class="card preview" id="preview"></div></div>`;
   $('#back').onclick = (e) => { e.preventDefault(); go('events'); };
-  $('#edit').onclick = () => eventForm(ev);
+  $('#edit').onclick = () => eventForm(S.ev);
+  $('#addmob')?.addEventListener('click', (e) => { e.preventDefault(); eventForm(S.ev); });
   $('#play').onclick = async () => { const a = S.ev.status === 'live' ? 'pause' : 'play'; await act(`/api/events/${S.slug}/${a}`, {}); refreshEvent(); };
   $('#close').onclick = async () => { if (!confirm('Close this event? The camera stops feeding it. Anything in the queue still goes to the gallery.')) return; await act(`/api/events/${S.slug}/close`, {}); refreshEvent(); };
   $('#start-msg').onclick = () => sendMsg('start');
@@ -230,7 +271,16 @@ async function renderEvent() {
   $('#recap-btn').onclick = () => recapDialog(music);
   $('#approve-all').onclick = async () => { const names = S.photos.map((p) => p.name); if (!names.length || !confirm(`Approve all ${names.length} photos?`)) return; await decide(names, 'approve'); };
   document.querySelectorAll('.tabs [data-f]').forEach((b) => (b.onclick = () => { S.folder = b.dataset.f; S.sel = 0; renderEvent(); }));
-  paintEvent(); loadPhotos(true);
+  paintEvent(); loadPhotos(true); loadSms();
+}
+
+async function loadSms() {
+  if (S.route !== 'event') return;
+  try { const { log } = await api(`/api/events/${S.slug}/sms`); paintSms(log); } catch {}
+}
+function paintSms(log) {
+  const el = $('#smslog'); if (!el) return;
+  el.innerHTML = log.length ? `<table class="log">${log.map((x) => `<tr><td>${new Date(x.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td><td>${esc(fmtPhone(x.to))}</td><td>${esc(x.kind)}${x.count ? ' · ' + x.count + (x.count > 1 ? ' photos' : ' photo') : ''}</td><td class="${x.status === 'failed' ? 'err' : 'ok'}">${esc(x.status)}${x.error ? ' — ' + esc(x.error) : ''}</td></tr>`).join('')}</table>` : '<span class="muted small">No SMS yet.</span>';
 }
 
 function paintEvent() {
@@ -239,17 +289,21 @@ function paintEvent() {
   const p = $('#play'); p.textContent = ev.status === 'live' ? '❚❚ Pause' : '▶ Play'; p.disabled = ev.status === 'closed';
   $('#close').disabled = ev.status === 'closed';
   $('#stats').innerHTML = stat('To review', c.review, c.review > 0) + stat('Queue', c.queue) + stat('Sent', c.sent) + stat('Rejected', c.rejected) + stat('Videos', c.videos);
-  $('#glink').innerHTML = ev.gallery_link ? `<a href="${esc(ev.gallery_link)}" target="_blank">${esc(ev.gallery_link)}</a>` : `<span class="muted">Waiting for the Hub (key + internet)…</span> <a href="#" id="gcheck">Check now</a>`;
+  $('#glink').innerHTML = ev.gallery_link ? `<a href="${esc(ev.gallery_link)}" target="_blank">${esc(ev.gallery_link)}</a>` : `<span class="muted">${ev.backend === 'hub' ? 'Creating the gallery in the Hub…' : 'No gallery link yet (Edit → Advanced).'}</span> <a href="#" id="gcheck">Check now</a>`;
   $('#gcheck')?.addEventListener('click', async (e) => { e.preventDefault(); const r = await act(`/api/events/${S.slug}/gallery`, {}); if (r?.error) toast(r.error, 5000); refreshEvent(); });
   const online = S.state?.online;
   $('#qinfo').textContent = c.queue ? (online ? `${c.queue} going to the gallery…` : `Offline: ${c.queue} waiting in the queue — they go out when the internet is back.`) + (c.retry_error ? ` (${c.retry_error})` : '') : c.sent ? `All approved photos are in the gallery. Last client notice: ${ago(c.last_notice)}.` : '';
-  const due = c.since_notice > 0 && (!c.last_notice || Date.now() / 1000 - c.last_notice > 3600);
-  $('#notify').textContent = c.since_notice ? `Notify client (+${c.since_notice})` : 'Notify client';
-  $('#notify').classList.toggle('hot', due);
-  $('#banner').innerHTML = due ? `<div class="banner">Hourly update: ${c.since_notice} new photo${c.since_notice > 1 ? 's' : ''} since the last notice. Tap “Notify client”.</div>` : '';
+  $('#notify').textContent = c.since_notice ? `Send update now (${c.since_notice} new)` : 'Send update now';
+  const warn = [];
+  if (c.raw) warn.push(`RAW received: set the camera to RAW &amp; JPEG, send JPEG only. (${c.raw} RAW file${c.raw > 1 ? 's' : ''} ignored)`);
+  if (ev.backend === 'hub' && !ev.hub_key) warn.push(S.state?.setup?.hub_linked ? 'Creating the gallery in the Hub (needs internet). Photos wait in the queue until it is ready.' : 'Gallery not connected: <a href="#/setup">Setup → Gallery</a> → connect the app to the Hub. Photos wait in the queue until then.');
+  if (!ev.sms_ready) warn.push('SMS is not connected yet: <a href="#/setup">Setup → SMS</a>.');
+  else if (!ev.client_mobile) warn.push('No client mobile: the hourly SMS is off. Edit the event to add it.');
+  $('#banner').innerHTML = warn.map((w) => `<div class="banner">${w}</div>`).join('') + (ev.sms_ready && ev.client_mobile && ev.status === 'live' ? '<p class="muted small" style="margin:10px 0 0">The client gets an SMS every hour when there are new photos.</p>' : '');
 }
 
 async function refreshEvent() { if (S.route !== 'event') return; try { S.ev = await api(`/api/events/${S.slug}`); paintEvent(); } catch {} }
+let smsTick = 0;
 
 async function loadPhotos(force) {
   if (S.route !== 'event') return;
@@ -314,17 +368,14 @@ document.addEventListener('keydown', (e) => {
 async function act(path, body) { try { return await api(path, body); } catch (e) { toast(e.message, 5000); return null; } }
 
 async function sendMsg(kind) {
+  const what = kind === 'start' ? 'the gallery link' : 'an update with the new photos';
+  if (!S.ev.client_mobile) { toast('Add the client mobile first (Edit).', 4000); return; }
+  if (!confirm(`Send ${what} by SMS to ${S.ev.client_mobile}?`)) return;
   const r = await act(`/api/events/${S.slug}/notify`, { kind });
-  if (!r) return;
-  if (!r.wa_link) { toast('No new photos in the gallery since the last notice.'); return; }
-  const dlg = $('#dlg');
-  dlg.innerHTML = `<h2>${kind === 'start' ? 'Send the gallery link' : `Notify client · +${r.count}`}</h2>
-    <p class="soft" style="white-space:pre-wrap">${esc(r.message)}</p>
-    <p class="muted small">WhatsApp opens with this text filled in. Nothing is sent until you tap send there.</p>
-    <div class="row"><button class="btn" id="x" style="margin-left:auto">Close</button><a class="btn primary" href="${esc(r.wa_link)}" target="_blank" id="wa">Open WhatsApp</a></div>`;
-  $('#x', dlg).onclick = () => dlg.close();
-  $('#wa', dlg).onclick = () => setTimeout(() => dlg.close(), 300);
-  dlg.showModal(); refreshEvent();
+  if (!r) { loadSms(); return; }
+  if (!r.sent) { toast('No new photos in the gallery since the last SMS.'); return; }
+  toast(kind === 'start' ? 'Gallery link sent by SMS ✓' : `Update sent by SMS ✓ (${r.count} new)`, 3500);
+  paintSms(r.log); refreshEvent();
 }
 
 function recapDialog(music) {
@@ -344,35 +395,155 @@ function recapDialog(music) {
   dlg.showModal();
 }
 
-// ── settings ──────────────────────────────────────────────────
-async function renderSettings() {
-  const st = S.state || await api('/api/state');
-  const s = st.settings;
+// ── looks ─────────────────────────────────────────────────────
+async function renderLooks() {
+  const { looks } = await api('/api/looks');
   $('#view').innerHTML = `
-    <h1>Settings</h1>
-    <div class="card" style="margin-top:16px;max-width:760px">
-      <h2>Camera (one-time setup)</h2>
-      <p class="soft small">Sony A7 IV → Network → FTP Transfer: server = this Mac's address on the travel router, port below, passive mode on, auto transfer on. After that, nothing to set per event.</p>
-      <button class="btn" id="show-ftp">Show camera FTP settings</button>
-      <div id="ftp" style="margin-top:10px"></div>
-      <p class="muted small">Cable fallback: point Imaging Edge (or any tether app) to the tether folder below; the app takes the files from there.</p>
-    </div>
-    <form class="card grid" id="sf" style="margin-top:16px;max-width:760px">
-      <label class="full"><span>Hub address</span><input type="text" name="hub_url" value="${esc(s.hub_url)}"></label>
-      <label class="full"><span>Tether folder (cable fallback, optional)</span><input type="text" name="tether_folder" value="${esc(s.tether_folder)}" placeholder="~/Pictures/Tether"></label>
-      <div class="full row"><span id="sok" class="ok small"></span><button class="btn primary" style="margin-left:auto">Save</button></div>
+    <div class="row"><h1>Looks</h1><span class="muted small">Color (LUT) + signature + size, ready to pick in each event.</span><button class="btn primary" id="newlook" style="margin-left:auto">+ New Look</button></div>
+    <div class="looks">${looks.map((l) => `
+      <div class="card look">
+        ${l.missing.length ? `<div class="empty" style="padding:30px 10px">Missing: ${esc(l.missing.join(', '))}<br><span class="small">Edit and drop the file.</span></div>` : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}
+        <div class="row" style="margin-top:8px"><b>${esc(l.name)}</b><span class="muted small">${esc(l.style_label)} · ${l.long_edge}px</span><button class="btn" data-edit="${esc(l.slug)}" style="margin-left:auto">Edit</button></div>
+      </div>`).join('')}</div>`;
+  $('#newlook').onclick = () => lookForm();
+  document.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => lookForm(looks.find((l) => l.slug === b.dataset.edit))));
+}
+
+async function uploadFile(file) {
+  const r = await fetch('/api/assets', { method: 'POST', headers: { 'x-liveframe': '1', 'x-file-name': encodeURIComponent(file.name) }, body: file });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+  return j.name;
+}
+
+function lookForm(look) {
+  const L = { name: '', lut: '', signature: '', signature_portrait: '', style: 'frame', long_edge: 2048, ...(look || {}) };
+  const dlg = $('#dlg'); dlg.classList.add('wide');
+  const slot = (key, label, ext) => `<div class="drop ${L[key] ? 'has' : ''}" data-key="${key}" data-ext="${ext}"><b class="small">${label}</b><span class="fn ${L[key] ? 'ok' : 'muted'}">${L[key] ? '✓ ' + esc(L[key]) : 'Drag the ' + ext + ' file here'}</span><span class="row" style="justify-content:center"><button type="button" class="btn small choose">Choose file</button>${L[key] && key !== 'lut' && key !== 'signature' ? '<button type="button" class="btn small clear">Remove</button>' : ''}</span><input type="file" accept="${ext}" hidden></div>`;
+  dlg.innerHTML = `
+    <h2>${look ? 'Edit Look' : 'New Look'}</h2>
+    <form id="lf" class="grid">
+      <label><span>Name</span><input type="text" name="name" required value="${esc(L.name)}" placeholder="Brand X warm"></label>
+      <div class="row" style="align-items:end">
+        <label style="flex:1"><span>Signature style</span><select name="style"><option value="frame" ${L.style === 'frame' ? 'selected' : ''}>Full frame</option><option value="logo" ${L.style === 'logo' ? 'selected' : ''}>Corner logo</option><option value="none" ${L.style === 'none' ? 'selected' : ''}>No signature</option></select></label>
+        <label style="flex:1"><span>Output size</span><select name="long_edge">${[2048, 2560, 1600].map((n) => `<option ${+L.long_edge === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>
+      <div class="full drops">${slot('lut', 'Color (LUT)', '.cube')}${slot('signature', 'Signature · horizontal', '.png')}${slot('signature_portrait', 'Signature · vertical', '.png')}</div>
+      <div class="full"><div class="small muted" style="margin-bottom:6px">Preview on a sample photo</div><div class="pv" id="pv"></div></div>
+      <div class="full row"><span class="err" id="lerr"></span><button type="button" class="btn" id="lcancel" style="margin-left:auto">Cancel</button><button class="btn primary">Save Look</button></div>
     </form>`;
-  $('#show-ftp').onclick = async () => {
-    const f = await api('/api/camera-setup');
-    $('#ftp').innerHTML = `<table class="small"><tr><td class="muted">Server</td><td>${f.addresses.map(esc).join(' or ') || '(connect to the travel router)'}</td></tr><tr><td class="muted">Port</td><td>${f.port ?? 'FTP off'}</td></tr><tr><td class="muted">User</td><td>${esc(f.user)}</td></tr><tr><td class="muted">Password</td><td><code>${esc(f.password)}</code></td></tr><tr><td class="muted">Passive mode</td><td>On</td></tr><tr><td class="muted">Folder</td><td>/ (root)</td></tr></table>`;
+  const f = $('#lf', dlg);
+  const preview = () => {
+    const q = (o, w) => '/look-preview?' + new URLSearchParams({ lut: L.lut, signature: L.signature, signature_portrait: L.signature_portrait, style: f.style.value, orient: o, which: w });
+    $('#pv', dlg).innerHTML = `<figure><img src="${q('h', 'before')}"><figcaption>Before</figcaption></figure><figure><img src="${q('h', 'after')}"><figcaption>After · horizontal</figcaption></figure><figure><img src="${q('v', 'before')}"><figcaption>Before</figcaption></figure><figure><img src="${q('v', 'after')}"><figcaption>After · vertical</figcaption></figure>`;
   };
+  const take = async (box, file) => {
+    const ext = box.dataset.ext;
+    if (!file.name.toLowerCase().endsWith(ext)) { $('#lerr', dlg).textContent = `That box takes a ${ext} file.`; return; }
+    $('#lerr', dlg).textContent = ''; box.querySelector('.fn').textContent = 'Copying…';
+    try { L[box.dataset.key] = await uploadFile(file); } catch (e) { $('#lerr', dlg).textContent = e.message; }
+    box.outerHTML = slot(box.dataset.key, box.querySelector('b').textContent, ext); wire(); preview();
+  };
+  const wire = () => dlg.querySelectorAll('.drop').forEach((box) => {
+    const input = box.querySelector('input');
+    box.querySelector('.choose').onclick = () => input.click();
+    input.onchange = () => input.files[0] && take(box, input.files[0]);
+    box.querySelector('.clear')?.addEventListener('click', () => { L[box.dataset.key] = ''; box.outerHTML = slot(box.dataset.key, box.querySelector('b').textContent, box.dataset.ext); wire(); preview(); });
+    box.ondragover = (e) => { e.preventDefault(); box.classList.add('over'); };
+    box.ondragleave = () => box.classList.remove('over');
+    box.ondrop = (e) => { e.preventDefault(); box.classList.remove('over'); const file = e.dataTransfer.files[0]; if (file) take(box, file); };
+  });
+  wire(); preview();
+  f.style.onchange = preview;
+  $('#lcancel', dlg).onclick = () => dlg.close();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(look ? `/api/looks/${look.slug}` : '/api/looks', { name: f.name.value, style: f.style.value, long_edge: f.long_edge.value, lut: L.lut, signature: L.signature, signature_portrait: L.signature_portrait });
+      dlg.close(); toast('Look saved ✓'); if (S.route === 'looks') renderLooks(); else render();
+    } catch (er) { $('#lerr', dlg).textContent = er.message; }
+  };
+  dlg.showModal();
+}
+
+// ── setup (first use) ─────────────────────────────────────────
+const CAMERAS = {
+  'A7 IV': { menu: 'Menu → Network → Transfer/Remote → FTP Transfer Func.', tips: ['FTP Transfer Func.: On · Auto FTP Transfer: On', 'Secure Protocol: Off · Passive Mode: On', 'Directory: Root', 'RAW+J Trans. Target: JPEG Only (if you shoot RAW & JPEG)'] },
+  'A7 III': { menu: 'Menu → Network → FTP Transfer Func. → Server Setting', tips: ['Firmware 4.00 or newer', 'Wi-Fi: 2.4 GHz only (the travel router must have a 2.4 GHz network)', 'Secure Protocol: Off · Passive Mode: On', 'Record RAW & JPEG, with RAW+J Trans. Target = JPEG Only', 'The A7 III sends in batches: FTP Transfer → Target: This Date / Not transferred → OK'] },
+};
+let camTab = 'A7 IV';
+async function renderSetup() {
+  const [su, st, cam] = await Promise.all([api('/api/setup'), S.state || api('/api/state'), api('/api/camera-setup')]);
+  const s = st.settings;
+  const copy = (v) => `<button type="button" class="btn small" data-copy="${esc(v)}">Copy</button>`;
+  $('#view').innerHTML = `
+    <div class="row"><h1>Setup</h1><span class="muted small">Do it once. Each step turns green when it's ready.</span></div>
+    <div class="steps">
+      <div class="card step"><h2><span class="num" id="n-camera">1</span>Camera</h2>
+        <div class="tabs" style="margin:10px 0 0">${Object.keys(CAMERAS).map((k) => `<button data-cam="${k}" class="${k === camTab ? 'on' : ''}">${k}</button>`).join('')}</div>
+        <p class="soft small">${esc(CAMERAS[camTab].menu)}. Type these values in the camera:</p>
+        <table class="cam">
+          <tr><td class="muted">Server</td><td class="big">${esc(cam.addresses[0] || '—')}</td><td>${cam.addresses[0] ? copy(cam.addresses[0]) : '<span class="small muted">connect this Mac to the travel router</span>'}</td></tr>
+          ${cam.addresses.length > 1 ? `<tr><td></td><td class="small muted" colspan="2">or ${cam.addresses.slice(1).map(esc).join(' · ')}</td></tr>` : ''}
+          <tr><td class="muted">Port</td><td class="big">${cam.port ?? 'off'}</td><td>${cam.port ? copy(cam.port) : ''}</td></tr>
+          <tr><td class="muted">User</td><td class="big">${esc(cam.user)}</td><td>${copy(cam.user)}</td></tr>
+          <tr><td class="muted">Password</td><td class="big" id="pw" data-pw="${esc(cam.password)}">••••••••</td><td class="row"><button type="button" class="btn small" id="showpw">Show</button>${copy(cam.password)}</td></tr>
+        </table>
+        <ul class="tips">${CAMERAS[camTab].tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+        <p class="small" id="camstate">${su.camera ? '<span class="ok">✓ The camera has connected to this Mac.</span>' : '<span class="muted">Waiting for the camera to log in…</span>'}</p>
+      </div>
+      <div class="card step"><h2><span class="num" id="n-look">2</span>Look</h2>
+        <p class="soft small">The color and signature the photos get. Pick one of the studio Looks or create your own.</p>
+        <button class="btn" id="golooks">Open Looks</button> <button class="btn" id="newlook2">+ New Look</button>
+      </div>
+      <div class="card step"><h2><span class="num" id="n-gallery">3</span>Gallery</h2>
+        <p class="soft small">Approved photos go to the client's gallery in the Hub. Connect once (Levi): in the Hub, Galleries → LiveFrame app → Connect LiveFrame, then paste the key here. After that, every new event gets its own gallery and link by itself.</p>
+        <div class="row"><input type="password" id="hkey" autocomplete="off" placeholder="${su.hub_linked ? 'Connected ✓ — paste only to replace' : 'Hub connection key (lfs_…)'}" style="max-width:360px"><button class="btn primary" id="hublink">Connect</button></div>
+        <p class="small" id="hubstate">${su.hub_linked ? '<span class="ok">✓ Connected to the Hub.</span>' : ''}</p>
+        <details style="margin-top:6px"><summary class="small muted" style="cursor:pointer">Use a Drive folder instead</summary>
+          <label class="row" style="margin-top:6px"><input type="radio" name="gal" value="hub" ${su.gallery_default !== 'folder' ? 'checked' : ''}> Hub gallery (standard)</label>
+          <label class="row" style="margin-top:4px"><input type="radio" name="gal" value="folder" ${su.gallery_default === 'folder' ? 'checked' : ''}> Drive folder</label>
+          <div class="row" style="margin-top:8px"><button class="btn" id="galok">Use this</button></div>
+        </details>
+      </div>
+      <div class="card step"><h2><span class="num" id="n-sms">4</span>SMS</h2>
+        <p class="soft small">Client messages go out by SMS from ${esc(fmtPhone(su.sms_from))} (Quo). Paste the Quo API key once (Quo → Settings → API); it is kept in the Mac's Keychain.</p>
+        <div class="row"><input type="password" id="qkey" autocomplete="off" placeholder="${su.sms_key ? 'Key saved ✓ — paste only to replace' : 'Quo API key'}" style="max-width:360px"><button class="btn" id="savekey">Save key</button></div>
+        <div class="row" style="margin-top:10px"><input type="text" id="mymob" value="${esc(su.owner_mobile)}" placeholder="Your mobile, +1 407 555 0123" style="max-width:360px"><button class="btn primary" id="testsms">Send test SMS</button></div>
+        <p class="small" id="smsstate"></p>
+      </div>
+      <details class="card"><summary class="soft" style="cursor:pointer">Advanced</summary>
+        <form class="grid" id="sf" style="margin-top:12px">
+          <label class="full"><span>Hub address</span><input type="text" name="hub_url" value="${esc(s.hub_url)}"></label>
+          <label class="full"><span>Tether folder (cable fallback, optional)</span><input type="text" name="tether_folder" value="${esc(s.tether_folder)}" placeholder="~/Pictures/Tether"></label>
+          <div class="full row"><span id="sok" class="ok small"></span><button class="btn" style="margin-left:auto">Save</button></div>
+        </form>
+      </details>
+    </div>`;
+  paintSetupChecks(su);
+  document.querySelectorAll('[data-cam]').forEach((b) => (b.onclick = () => { camTab = b.dataset.cam; renderSetup(); }));
+  document.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied ✓'); } catch { toast(b.dataset.copy, 5000); } }));
+  $('#showpw').onclick = () => { const p = $('#pw'); const on = p.textContent.startsWith('•'); p.textContent = on ? p.dataset.pw : '••••••••'; $('#showpw').textContent = on ? 'Hide' : 'Show'; };
+  $('#golooks').onclick = () => go('looks');
+  $('#newlook2').onclick = () => lookForm();
+  $('#galok').onclick = async () => { const v = document.querySelector('input[name=gal]:checked').value; const r = await act('/api/setup/gallery', { gallery_default: v }); if (r) { paintSetupChecks(r); toast('Saved ✓'); } };
+  $('#hublink').onclick = async () => { const k = $('#hkey').value.trim(); if (!k) return; $('#hubstate').innerHTML = '<span class="muted">Checking with the Hub…</span>'; try { const r = await api('/api/setup/hub-link', { key: k }); $('#hkey').value = ''; $('#hkey').placeholder = 'Connected ✓ — paste only to replace'; paintSetupChecks(r); $('#hubstate').innerHTML = '<span class="ok">✓ Connected to the Hub.</span>'; } catch (e) { $('#hubstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
+  $('#savekey').onclick = async () => { const k = $('#qkey').value.trim(); if (!k) return; const r = await act('/api/setup/sms-key', { key: k }); if (r) { $('#qkey').value = ''; $('#qkey').placeholder = 'Key saved ✓ — paste only to replace'; paintSetupChecks(r); toast('Key saved in the Keychain ✓'); } };
+  $('#testsms').onclick = async () => { $('#smsstate').innerHTML = '<span class="muted">Sending…</span>'; try { const r = await api('/api/setup/sms-test', { mobile: $('#mymob').value }); paintSetupChecks(r); $('#smsstate').innerHTML = '<span class="ok">✓ Test SMS sent. Check your phone.</span>'; } catch (e) { $('#smsstate').innerHTML = `<span class="err">${esc(e.message)}</span>`; } };
   $('#sf').onsubmit = async (e) => { e.preventDefault(); await act('/api/settings', Object.fromEntries(new FormData(e.target))); $('#sok').textContent = 'Saved ✓'; };
+}
+function fmtPhone(p) { const d = String(p || '').replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}` : p; }
+function paintSetupChecks(su) {
+  for (const k of ['camera', 'look', 'gallery', 'sms']) { const n = $('#n-' + k); if (n) { n.classList.toggle('done', !!su[k]); n.textContent = su[k] ? '✓' : { camera: 1, look: 2, gallery: 3, sms: 4 }[k]; } }
+  const cs = $('#camstate'); if (cs && su.camera) cs.innerHTML = '<span class="ok">✓ The camera has connected to this Mac.</span>';
 }
 
 // ── loops ─────────────────────────────────────────────────────
-readHash(); render(); pollState();
+readHash();
+(async () => { await pollState(); if (!location.hash && S.state && !setupDone(S.state.setup)) { const d = await api('/api/events').catch(() => ({ events: [] })); if (!d.events.length) S.route = 'setup'; } render(); })();
 setInterval(pollState, 3000);
-setInterval(() => { if (S.route === 'event') { refreshEvent(); loadPhotos(); } }, 2000);
+setInterval(() => { if (S.route === 'event') { refreshEvent(); loadPhotos(); if (++smsTick % 15 === 0) loadSms(); } }, 2000);
+$('#dlg').addEventListener('close', () => $('#dlg').classList.remove('wide'));
 window.addEventListener('hashchange', () => { const before = S.route + S.slug; readHash(); if (before !== S.route + S.slug) render(); });
 </script>
 </body>
