@@ -1,5 +1,31 @@
 # LiveFrame ECS
 
+## V2.2 · Quick fix na revisão, com presets por local (30/11/2026)
+
+No painel da foto grande (To review / Rejected):
+- **✨ Auto**: um clique acerta exposição, balanço de branco e contraste (preenche os sliders, dá para ajustar depois).
+- **Adjust** (tecla `E`): Exposure, Contrast, Highlights, Shadows, Temperature, Saturation, com prévia na hora. **Reset** volta à foto como foi feita.
+- A foto é tratada de novo a partir do original da câmera meio segundo depois do último ajuste (mesmo nome, mesmo lugar na fila). Ordem: ajuste → Look (LUT) → assinatura → tamanho.
+- **Presets**: *Save as preset* com um nome ("Dark booth", "Bright aisle"…). Clique no preset ou tecla `1`–`9` aplica na foto e deixa o preset **ativo**: toda foto nova chega com ele até trocar ou desligar (`0` / *Off*). O preset ativo aparece sempre acima da grade. Ficam no Mac (`adjust_presets.json`) e servem para qualquer evento; até 9.
+- Atalhos: `A` aprova, `R` rejeita, `E` ajustes, `Z` desfaz (ajuste, rejeição, ou aprovação nos primeiros 5 s — a foto aprovada espera 5 s antes de ir para a galeria).
+- Foto já aprovada não muda mais (o cliente pode já ter visto).
+
+## V2.1.1 · galeria criada sozinha no Hub (30/11/2026)
+
+- O Levi liga o app ao Hub **uma vez**: no Hub, Galleries → LiveFrame app → Connect LiveFrame; no app, Setup → 3 Gallery → cola a chave (`lfs_…`, fica no Keychain) → Connect.
+- Daí em diante, cada **New event** cria a própria galeria no Hub (publicada, com link) e guarda a chave dela no Keychain. O fotógrafo não vê chave nenhuma.
+- Sem internet na hora: o evento é criado igual e o app tenta criar a galeria de novo a cada minuto. As fotos esperam na fila.
+- A chave por galeria (Edit → Advanced) continua funcionando como antes, só aparece quando o app não está ligado ao Hub.
+- No Hub: rodar `supabase/migrations/109_liveframe_studio_link.sql` (repo ecs-hub) antes.
+
+## V2.1 · Looks, setup guiado e SMS (30/11/2026)
+
+- **Setup** (abre sozinho no primeiro uso): 4 passos com check verde. (1) **Camera**: abas A7 IV / A7 III com servidor, porta, usuário e senha (escondida, botão *Show*) e botões *Copy*; fica verde quando a câmera loga. (2) **Look**. (3) **Gallery**: Hub (padrão) ou pasta do Drive. (4) **SMS**: colar a chave da API do Quo uma vez (vai para o Keychain) e mandar um SMS de teste para o celular do Levi.
+- **Looks**: preset com nome = LUT (.cube) + assinatura horizontal + vertical + estilo (*Full frame* / *Corner logo* / *No signature*) + tamanho. Arrastar os arquivos para o Look (ou *Choose file*): o app copia para `assets/` sozinho. Prévia antes/depois na horizontal e na vertical. Já vêm "ECS Clean" e "ECS Neutral" (usam `ECS_Clean_v1.cube`, `ECS_Neutral_identity.cube`, `ECS_signature_test_horizontal.png` e `_vertical.png` de `assets/`; se faltar um arquivo, o Look avisa qual).
+- **New event** em 4 campos: Event name, Client, Look (com miniatura) e Client mobile (SMS). Em *Advanced*: curadoria (Review), tamanho (o do Look), galeria (Hub), chave do Hub, pasta/link do Drive. A chave do Hub pode entrar depois: as fotos esperam na fila.
+- **SMS pelo Quo** do +1 (689) 361-0311 (sem WhatsApp): *Send gallery link* no começo, aviso automático de hora em hora quando há fotos novas aprovadas na galeria, e *Send update now*. Texto: "📸 {N} new photos from {event} are live: {link} — Eleven Creative Studio. Reply STOP to opt out." Registro de cada SMS (hora, número, status) na tela do evento (`work/<evento>/sms.log`).
+- RAW (.ARW etc.) recebido aparece na tela: "RAW received: set the camera to RAW & JPEG, send JPEG only".
+
 ## App de Mac (LiveFrame.app) · instalar sem terminal
 
 O LiveFrame.dmg é montado **no seu próprio Mac**, com um duplo clique (sem GitHub Actions, sem custo).
@@ -49,7 +75,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 # LiveFrame ECS · V1 (motor / linha de comando)
 
-Sistema por trás da Booth Session: **câmera → tratamento automático (LUT + assinatura do evento) → galeria ao vivo (Google Drive) → aviso de hora em hora no WhatsApp → reel de recap**.
+Sistema por trás da Booth Session: **câmera → tratamento automático (LUT + assinatura do evento) → galeria ao vivo (Google Drive) → aviso de hora em hora (SMS desde a V2.1) → reel de recap**.
 
 > Nada vai a cliente real antes do Levi aprovar o piloto. Sem senhas ou tokens no repo: o acesso ao Drive fica no Google Drive for desktop ou no `rclone config` do Mac.
 

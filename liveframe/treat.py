@@ -1,4 +1,4 @@
-"""Photo treatment: orientation → LUT → resize → event signature → JPEG."""
+"""Photo treatment: orientation → quick fix (adjust.py) → Look (LUT) → resize → event signature → JPEG."""
 from __future__ import annotations
 
 import os
@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from . import adjust as adjust_mod
 from .config import Event
 from .lut import apply_lut
 
@@ -41,15 +42,21 @@ def apply_signature(img: Image.Image, event: Event) -> Image.Image:
     return base.convert("RGB")
 
 
-def treat_photo(src: Path, dst: Path, event: Event) -> Path:
+def render(im: Image.Image, event: Event, adjust: dict | None = None, long_edge: int | None = None) -> Image.Image:
+    """An upright RGB photo → the treated picture (also used for the live preview of the quick fix)."""
+    im = adjust_mod.apply(im.convert("RGB"), adjust)
+    im = apply_lut(im, event.lut)
+    edge = long_edge or event.long_edge
+    if max(im.size) > edge:
+        im.thumbnail((edge, edge), Image.LANCZOS)
+    return apply_signature(im, event)
+
+
+def treat_photo(src: Path, dst: Path, event: Event, adjust: dict | None = None) -> Path:
     with Image.open(src) as im:
         icc = im.info.get("icc_profile")
         im = ImageOps.exif_transpose(im)
-        im = im.convert("RGB")
-        im = apply_lut(im, event.lut)
-        if max(im.size) > event.long_edge:
-            im.thumbnail((event.long_edge, event.long_edge), Image.LANCZOS)
-        im = apply_signature(im, event)
+        im = render(im, event, adjust)
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_name("." + dst.name + ".part")
     # EXIF/GPS are dropped on purpose: the gallery is public to the client.

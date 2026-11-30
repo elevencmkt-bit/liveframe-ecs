@@ -6,6 +6,7 @@ re-sends (or a restart mid-batch) is never processed or published twice.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import time
 from pathlib import Path
@@ -28,6 +29,14 @@ CREATE TABLE IF NOT EXISTS notices (
     at         REAL NOT NULL,
     count      INTEGER NOT NULL,
     message    TEXT NOT NULL
+);
+-- V2.2 quick fix: the camera original behind each treated photo and the adjustment it got
+CREATE TABLE IF NOT EXISTS edits (
+    output_name TEXT PRIMARY KEY,
+    original    TEXT,                   -- path relative to the event folder (originals/…)
+    adjust      TEXT,                   -- JSON slider values, see adjust.py
+    preset      TEXT,                   -- name of the preset used, if any
+    updated_at  REAL NOT NULL
 );
 """
 
@@ -102,3 +111,25 @@ class Ledger:
     def record_notice(self, count: int, message: str, at: float | None = None) -> None:
         self.conn.execute("INSERT INTO notices(at, count, message) VALUES (?,?,?)",
                           (time.time() if at is None else at, count, message))
+
+    # V2.2 quick fix ---------------------------------------------------------
+    def get_edit(self, output_name: str) -> dict | None:
+        row = self.conn.execute("SELECT original, adjust, preset FROM edits WHERE output_name=?",
+                                (output_name,)).fetchone()
+        if row is None:
+            return None
+        try:
+            adj = json.loads(row[1]) if row[1] else {}
+        except ValueError:
+            adj = {}
+        return {"original": row[0], "adjust": adj, "preset": row[2] or ""}
+
+    def set_edit(self, output_name: str, original: str | None = None, adjust: dict | None = None,
+                 preset: str | None = None) -> None:
+        """Upsert; None keeps what was there (original is only set once, at ingest)."""
+        old = self.get_edit(output_name) or {"original": None, "adjust": {}, "preset": ""}
+        self.conn.execute(
+            "INSERT OR REPLACE INTO edits(output_name, original, adjust, preset, updated_at) VALUES (?,?,?,?,?)",
+            (output_name, original or old["original"],
+             json.dumps(adjust if adjust is not None else old["adjust"]),
+             preset if preset is not None else old["preset"], time.time()))

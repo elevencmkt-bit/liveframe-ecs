@@ -3,9 +3,11 @@
 The web screen (app.py) is a thin layer over this. Everything lives in the LiveFrame home
 folder (~/LiveFrame, or LIVEFRAME_HOME):
 
-    settings.json         Hub address, FTP port, tether folder, active event (no secrets)
+    settings.json         Hub address, FTP port, tether folder, active event, setup steps (no secrets)
+    looks.json            the Looks (LUT + signatures + style + size), see looks.py
+    adjust_presets.json   the quick-fix presets (V2.2), for every event, see adjust.py
     inbox/                where the camera's FTP uploads land (routed to the live event)
-    assets/               LUTs (.cube), signature PNGs, licensed tracks
+    assets/               LUTs (.cube), signature PNGs, licensed tracks (the app copies dropped files here)
     events/<slug>.toml    one file per event (the V1 format + [app] status)
     work/<slug>/          the event's folders (incoming, review, sent, ...) and ledger
 
@@ -28,22 +30,47 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import __version__, hub, notify, pipeline, recap, secrets
-from .config import DEFAULT_HUB_URL, ConfigError, Event, load_event
-from .state import Ledger
+from . import __version__, adjust, hub, notify, pipeline, recap, secrets, sms
+from .config import DEFAULT_HUB_URL, ConfigError, Event, load_event, normalize_mobile
+from .looks import LookError, Looks
+from .state import Ledger, sha1_of
+from .treat import render, treat_photo
 
 log = logging.getLogger("liveframe.studio")
 
 STATUSES = ("draft", "live", "paused", "closed")
 PHOTO_FOLDERS = ("review", "approved", "ready", "sent", "rejected")
 ASSET_KINDS = {"lut": {".cube"}, "signature": {".png"}, "music": {".m4a", ".mp3", ".wav", ".aac"}}
-START_TEMPLATE = ("Hi! Your live photo gallery for {event} is ready: {link}\n"
-                  "New photos will keep arriving during the session.")
+START_TEMPLATE = ("Hi! Your live photo gallery for {event} is ready: {link} "
+                  "New photos will keep arriving during the session. — Eleven Creative Studio. "
+                  "Reply STOP to opt out.")
 SETTLE = 2.0
+RAW_EXT = {".arw", ".srf", ".sr2", ".cr2", ".cr3", ".nef", ".dng", ".raf", ".orf", ".rw2"}
+NOTICE_EVERY = 3600.0      # automatic SMS update: at most once an hour, only with new photos
+NOTICE_RETRY = 300.0       # a failed automatic SMS is tried again after 5 min
+GALLERY_RETRY = 60.0       # a gallery the Hub could not create yet (offline) is tried again every minute
+UNDO_HOLD = 5.0            # an approved photo waits this long before it goes to the gallery (Z undoes it)
+PREVIEW_EDGE = 1400        # live preview of the quick fix (the saved photo uses the event's size)
+NAME_RE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}"
 
 
 class StudioError(ValueError):
     pass
+
+
+def _changed(p: Path) -> float:
+    """Last change of a photo file, also when it was replaced keeping its time (quick fix)."""
+    st = p.stat()
+    return max(st.st_mtime, st.st_ctime)
+
+
+def _version(p: Path) -> int:
+    return int(_changed(p) * 1000)
+
+
+def glob_escape(text: str) -> str:
+    import glob
+    return glob.escape(text)
 
 
 def slugify(text: str) -> str:
@@ -80,6 +107,12 @@ class Studio:
         for d in ("inbox", "assets", "events", "work"):
             (self.home / d).mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.looks = Looks(self.home)
+        self.adjust = adjust.Presets(self.home)
+        self.undo_hold = UNDO_HOLD
+        self._held: dict[tuple[str, str], float] = {}   # approved photo → its review-order time (for undo)
+        self._auto_try: dict[str, float] = {}
+        self._gallery_try: dict[str, float] = {}
         self.net = Net()
         self.camera = None              # ftpserver.CameraStatus when the FTP server runs
         self.recaps: dict[str, dict] = {}
@@ -92,7 +125,9 @@ class Studio:
         return self.home / "settings.json"
 
     def settings(self) -> dict:
-        base = {"hub_url": DEFAULT_HUB_URL, "ftp_port": 2121, "tether_folder": "", "active": ""}
+        base = {"hub_url": DEFAULT_HUB_URL, "ftp_port": 2121, "tether_folder": "", "active": "",
+                "camera_ok_at": 0, "gallery_default": "", "owner_mobile": "", "sms_test_ok_at": 0,
+                "sms_from": sms.STUDIO_NUMBER, "install_id": ""}
         try:
             base.update(json.loads(self.settings_file.read_text()))
         except (FileNotFoundError, ValueError):
@@ -102,12 +137,22 @@ class Studio:
     def save_settings(self, **changes) -> dict:
         with self.lock:
             s = self.settings()
-            allowed = {"hub_url", "ftp_port", "tether_folder", "active"}
+            allowed = {"hub_url", "ftp_port", "tether_folder", "active", "camera_ok_at", "gallery_default",
+                       "owner_mobile", "sms_test_ok_at", "install_id", "hub_linked_at"}
             s.update({k: v for k, v in changes.items() if k in allowed})
             tmp = self.settings_file.with_suffix(".tmp")
             tmp.write_text(json.dumps(s, indent=2))
             os.replace(tmp, self.settings_file)
             return s
+
+    def install_id(self) -> str:
+        """This Mac's id for the Hub, so two Macs (or iPads) never share a gallery by event name."""
+        with self.lock:
+            iid = self.settings().get("install_id")
+            if not iid:
+                iid = "lf-" + os.urandom(5).hex()
+                self.save_settings(install_id=iid)
+            return iid
 
     @property
     def inbox(self) -> Path:
@@ -146,7 +191,12 @@ class Studio:
 
     def counters(self, ev: Event) -> dict:
         out = {"review": 0, "approved": 0, "queue": 0, "sent": 0, "rejected": 0, "failed": 0,
-               "videos": 0, "retry_error": ""}
+               "videos": 0, "retry_error": "", "raw": 0, "last_raw": 0}
+        if ev.skipped.is_dir():  # RAW files the camera sent: ignored, but Levi has to know
+            for p in ev.skipped.iterdir():
+                if p.suffix.lower() in RAW_EXT:
+                    out["raw"] += 1
+                    out["last_raw"] = max(out["last_raw"], p.stat().st_mtime)
         if not ev.state_db.exists():
             return out
         led = Ledger(ev.state_db)
@@ -173,10 +223,14 @@ class Studio:
         app = ev.extra.get("app", {})
         return {"slug": ev.slug, "name": ev.name, "client": ev.client, "status": self.status_of(ev),
                 "created": app.get("created", 0), "backend": ev.publish_backend,
-                "gallery_link": ev.gallery_link, "client_whatsapp": ev.client_whatsapp,
+                "gallery_link": ev.gallery_link, "client_mobile": ev.client_mobile,
+                "target": ev.publish_target if ev.publish_backend != "hub" else "",
                 "curation": ev.curation, "long_edge": ev.long_edge,
+                "look": app.get("look", ""), "look_name": app.get("look_name", ""),
+                "long_edge_custom": bool(app.get("long_edge_custom")),
                 "lut": ev.lut.name if ev.lut else "", "signature": ev.signature.name if ev.signature else "",
-                "signature_mode": ev.signature_mode,
+                "signature_portrait": ev.signature_portrait.name if ev.signature_portrait else "",
+                "signature_mode": ev.signature_mode, "sms_ready": sms.configured(),
                 "hub_key": ev.publish_backend == "hub" and secrets.has(hub.key_name(ev)),
                 "counters": self.counters(ev)}
 
@@ -191,15 +245,23 @@ class Studio:
 
     def presets(self) -> list[dict]:
         """Past events' look and delivery settings, newest first (no secrets)."""
-        keys = ("lut", "signature", "signature_mode", "long_edge", "curation", "backend", "client")
+        keys = ("look", "lut", "signature", "signature_portrait", "signature_mode", "long_edge", "curation",
+                "backend", "client")
         return [{"from": e["name"], **{k: e.get(k) for k in keys}} for e in self.events() if e["status"] != "error"]
 
     def save_event(self, data: dict, slug: str | None = None) -> dict:
-        """Creates (slug=None) or edits an event from the New event form."""
+        """Creates (slug=None) or edits an event from the New event form.
+
+        Visible fields: name, client, look, client_mobile. Advanced (with defaults): curation (review),
+        long_edge (the Look's size), backend (hub), target / gallery_link (Drive), hub_key.
+        Without a Look (CLI, old screens) lut / signature / signature_portrait / signature_mode are used.
+        On edit, a blank Drive folder, link or key keeps what the event already had.
+        """
         name = str(data.get("name", "")).strip()
         if not name:
             raise StudioError("Give the event a name.")
         with self.lock:
+            old = None
             if slug is None:
                 base = slugify(name) or "event"
                 slug, n = base, 2
@@ -207,44 +269,73 @@ class Studio:
                     slug, n = f"{base}-{n}", n + 1
                 app = {"status": "draft", "created": int(time.time())}
             else:
-                app = dict(self.event(slug).extra.get("app", {}))
-            backend = data.get("backend") or "hub"
+                old = self.event(slug)
+                app = dict(old.extra.get("app", {}))
+            backend = data.get("backend") or (old.publish_backend if old else "") or \
+                self.settings().get("gallery_default") or "hub"
             if backend not in ("hub", "folder", "rclone"):
                 raise StudioError("Unknown gallery type.")
-            mode = data.get("signature_mode") or "frame"
-            lut = self.asset_path(data.get("lut"), "lut")
-            sig = self.asset_path(data.get("signature"), "signature")
-            sig_p = self.asset_path(data.get("signature_portrait"), "signature")
-            if mode != "none" and not sig:
-                raise StudioError("Choose the event signature PNG (or signature = none).")
+            look_slug = str(data.get("look") or "").strip()
+            if look_slug:
+                try:
+                    look = self.looks.get(look_slug)
+                except LookError as exc:
+                    raise StudioError(str(exc)) from exc
+                if look["missing"]:
+                    raise StudioError(f"The Look “{look['name']}” is missing {', '.join(look['missing'])}. "
+                                      "Open Looks and drop the file.")
+                mode = look.get("style") or "frame"
+                lut = self.asset_path(look.get("lut"), "lut")
+                sig = self.asset_path(look.get("signature"), "signature") if mode != "none" else None
+                sig_p = self.asset_path(look.get("signature_portrait"), "signature") if mode != "none" else None
+                look_edge = int(look.get("long_edge") or 2048)
+                app.update(look=look_slug, look_name=look["name"])
+            else:
+                mode = data.get("signature_mode") or "frame"
+                lut = self.asset_path(data.get("lut"), "lut")
+                sig = self.asset_path(data.get("signature"), "signature")
+                sig_p = self.asset_path(data.get("signature_portrait"), "signature")
+                look_edge = 2048
+                if mode != "none" and not sig:
+                    raise StudioError("Choose a Look for the photos.")
+                app.pop("look", None)
+                app.pop("look_name", None)
+            raw_edge = str(data.get("long_edge") or "").strip()
             try:
-                long_edge = int(data.get("long_edge") or 2048)
+                long_edge = int(raw_edge) if raw_edge else look_edge
             except ValueError as exc:
                 raise StudioError("Output size must be a number of pixels.") from exc
-            whatsapp = re.sub(r"\D", "", str(data.get("client_whatsapp", "")))
-            if whatsapp and not 10 <= len(whatsapp) <= 15:
-                raise StudioError("Client WhatsApp: digits with country code, e.g. 1 407 555 0123.")
+            app["long_edge_custom"] = bool(raw_edge) and long_edge != look_edge
+            raw_mobile = str(data.get("client_mobile", data.get("client_whatsapp", ""))).strip()
+            mobile = normalize_mobile(raw_mobile)
+            if raw_mobile and not mobile:
+                raise StudioError("Client mobile: use the country code, e.g. +1 407 555 0123.")
             key = str(data.get("hub_key", "")).strip()
             if key and not re.fullmatch(r"lf_[A-Za-z0-9_-]{20,80}", key):
                 raise StudioError("That doesn't look like a LiveFrame key from the Hub (starts with lf_).")
-            if backend == "hub" and not key and not secrets.has(f"hub:{slug}"):
-                raise StudioError("Paste the gallery's LiveFrame key (Hub → Galleries → the gallery → LiveFrame).")
-            if backend != "hub" and not data.get("target"):
-                raise StudioError("Drive fallback: give the Drive folder (or rclone remote).")
+            target = str(data.get("target", "")).strip()
             gallery_link = str(data.get("gallery_link", "")).strip()
+            if old is not None and old.publish_backend == backend:
+                target = target or (old.publish_target if backend != "hub" else "")
+                gallery_link = gallery_link or old.gallery_link
+            if backend != "hub" and not target:
+                raise StudioError("Drive folder: give the Drive for desktop folder (Advanced).")
+            if backend == "hub" and (old is None or old.publish_backend != "hub"):
+                gallery_link = ""  # the Hub gives the link (refresh_gallery)
             if key:
                 secrets.set(f"hub:{slug}", key)
             write_toml(self.event_file(slug), {
                 "event": {"name": name, "slug": slug, "client": str(data.get("client", "")).strip(),
                           "root": str(self.home / "work" / slug),
-                          "curation": data.get("curation") or "review", "min_rating": 1},
+                          "curation": data.get("curation") or (old.curation if old else "review"),
+                          "min_rating": 1},
                 "treatment": {"lut": str(lut) if lut else "", "signature": str(sig) if sig else "",
                               "signature_portrait": str(sig_p) if sig_p else "",
                               "signature_mode": mode, "long_edge": long_edge, "jpeg_quality": 90},
                 "publish": {"backend": backend, "hub_url": self.settings()["hub_url"], "hub_key_ref": slug,
-                            "target": str(data.get("target", "")) if backend != "hub" else "",
+                            "target": target if backend != "hub" else "",
                             "gallery_link": gallery_link},
-                "notice": {"client_whatsapp": whatsapp},
+                "notice": {"client_mobile": mobile},
                 "app": app,
             })
             try:
@@ -252,9 +343,36 @@ class Studio:
             except ConfigError as exc:
                 raise StudioError(str(exc)) from exc
             ev.ensure_dirs()
-        if backend == "hub":
+        if backend == "hub" and secrets.has(f"hub:{slug}"):
             self.refresh_gallery(slug)
+        elif backend == "hub" and hub.studio_linked():
+            self.ensure_gallery(slug)  # offline → the engine tries again every minute
         return self.summary(self.event(slug))
+
+    def ensure_gallery(self, slug: str) -> dict:
+        """V2.1.1: the Hub creates the event's gallery; the app keeps its key (Keychain) and client link."""
+        ev = self.event(slug)
+        if ev.publish_backend != "hub" or secrets.has(hub.key_name(ev)):
+            return {"link": ev.gallery_link}
+        self._gallery_try[slug] = time.time()
+        try:
+            info = hub.create_gallery(self.settings()["hub_url"], f"{self.install_id()}.{slug}", ev.name, ev.client)
+        except hub.HubError as exc:
+            log.warning("Hub gallery for %s not created yet (%s)", slug, exc)
+            return {"error": str(exc)}
+        key, link = str(info.get("key", "")), str(info.get("link", ""))
+        if not re.fullmatch(r"lf_[A-Za-z0-9_-]{20,80}", key) or not link.startswith(("https://", "http://")):
+            return {"error": "The Hub answered without a gallery."}
+        secrets.set(hub.key_name(ev), key)
+        with self.lock:
+            import tomllib
+            f = self.event_file(slug)
+            raw = tomllib.loads(f.read_text(encoding="utf-8"))
+            raw.setdefault("publish", {})["gallery_link"] = link
+            raw.setdefault("app", {}).update({"gallery_auto": True, "gallery_published": True,
+                                              "gallery_title": ev.name})
+            write_toml(f, raw)
+        return {"link": link}
 
     def _set_app(self, slug: str, **values) -> Event:
         with self.lock:
@@ -304,6 +422,8 @@ class Studio:
             elif active == slug and status == "closed":
                 self.save_settings(active="")
             extra = {"closed_at": int(time.time())} if status == "closed" else {}
+            if status == "live" and not ev.extra.get("app", {}).get("live_since"):
+                extra["live_since"] = int(time.time())
             ev = self._set_app(slug, status=status, **extra)
         return self.summary(ev)
 
@@ -326,7 +446,7 @@ class Studio:
             return []
         files = [p for p in d.iterdir() if p.suffix.lower() in (".jpg", ".jpeg") and not p.name.startswith(".")]
         files.sort(key=lambda p: p.stat().st_mtime, reverse=folder != "review")  # review: oldest first
-        return [{"name": p.name, "at": p.stat().st_mtime} for p in files[:limit]]
+        return [{"name": p.name, "at": p.stat().st_mtime, "v": _version(p)} for p in files[:limit]]
 
     def find_photo(self, slug: str, name: str) -> Path | None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}", name or ""):
@@ -344,7 +464,7 @@ class Studio:
             return None
         size = min(max(size, 120), 1600)
         thumb = self.event(slug).root / ".thumbs" / f"{size}_{name}"
-        if not thumb.exists() or thumb.stat().st_mtime < src.stat().st_mtime:
+        if not thumb.exists() or thumb.stat().st_mtime < _changed(src):
             thumb.parent.mkdir(parents=True, exist_ok=True)
             with Image.open(src) as im:
                 im = ImageOps.exif_transpose(im).convert("RGB")
@@ -372,35 +492,265 @@ class Studio:
                 if src is None:
                     missing.append(n)
                     continue
+                st = src.stat()
                 os.replace(src, dest / n)
+                if decision == "approve":
+                    # the clock for the undo window (pipeline.release waits undo_hold seconds)
+                    self._held[(slug, n)] = st.st_mtime
+                    now = time.time()
+                    os.utime(dest / n, (now, now))
                 moved.append(n)
         return {"moved": moved, "missing": missing, "counters": self.counters(ev)}
 
-    # client messages --------------------------------------------------------
-    @staticmethod
-    def wa_link(phone: str, text: str) -> str:
-        q = urllib.parse.quote(text)
-        return f"https://wa.me/{phone}?text={q}" if phone else f"https://wa.me/?text={q}"
-
-    def notify(self, slug: str, kind: str = "update") -> dict:
-        """Pre-filled WhatsApp message; Levi taps send. kind = start (gallery link) | update (+N photos)."""
+    def undo(self, slug: str, name: str) -> dict:
+        """Z: an approved photo still waiting (undo_hold) or a rejected one goes back to review."""
         ev = self.event(slug)
-        if not ev.gallery_link:
-            raise StudioError("No gallery link yet. Check the Hub key and the internet, then try again.")
-        if kind == "start":
-            msg = START_TEMPLATE.format(event=ev.name, link=ev.gallery_link)
-            return {"count": 0, "message": msg, "wa_link": self.wa_link(ev.client_whatsapp, msg)}
+        if not re.fullmatch(NAME_RE, name or ""):
+            raise StudioError("unknown photo")
+        with self.lock:
+            src = next((d / name for d in (ev.approved, ev.rejected) if (d / name).is_file()), None)
+            if src is None:
+                raise StudioError("Too late to undo: the photo is already on its way to the gallery."
+                                  if self.find_photo(slug, name) else "unknown photo")
+            ev.review.mkdir(parents=True, exist_ok=True)
+            os.replace(src, ev.review / name)
+            t = self._held.pop((slug, name), None)
+            if t:
+                os.utime(ev.review / name, (t, t))  # back to its place in the review order
+            led = Ledger(ev.state_db)
+            try:
+                row = led.by_output(name)
+                if row and row[1] == "rejected":
+                    led.set_status(row[0], "review")
+            finally:
+                led.close()
+        return {"name": name, "counters": self.counters(ev)}
+
+    # quick fix (V2.2) ------------------------------------------------------------
+    def _original(self, ev: Event, led: Ledger, name: str) -> Path:
+        """The camera JPEG behind a treated photo (kept in originals/)."""
+        e = led.get_edit(name)
+        if e and e.get("original"):
+            p = ev.root / e["original"]
+            if p.is_file():
+                return p
+        row = led.by_output(name)  # photos from before V2.2: find it by name, check by content
+        if row:
+            info = led.get(row[0])
+            src = info[1] if info else ""
+            stem, suf = Path(src).stem, Path(src).suffix
+            cands = [ev.originals / src] + sorted(ev.originals.glob(f"{glob_escape(stem)}_*{glob_escape(suf)}"))
+            for c in cands:
+                if c.is_file() and sha1_of(c) == row[0]:
+                    led.set_edit(name, str(c.relative_to(ev.root)))
+                    return c
+        raise StudioError("The camera original of this photo is not on this Mac, so it can't be adjusted.")
+
+    def _editable(self, ev: Event, name: str) -> Path:
+        if not re.fullmatch(NAME_RE, name or ""):
+            raise StudioError("unknown photo")
+        for d in (ev.review, ev.rejected):
+            if (d / name).is_file():
+                return d / name
+        raise StudioError("Only photos waiting for review (or rejected) can be adjusted.")
+
+    def _small_original(self, ev: Event, name: str) -> Path:
+        cache = ev.root / ".thumbs" / f"src{PREVIEW_EDGE}_{name}"
+        if not cache.exists():
+            led = Ledger(ev.state_db)
+            try:
+                orig = self._original(ev, led, name)
+            finally:
+                led.close()
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with Image.open(orig) as im:
+                im = ImageOps.exif_transpose(im).convert("RGB")
+                im.thumbnail((PREVIEW_EDGE, PREVIEW_EDGE), Image.LANCZOS)
+                tmp = cache.with_name("." + cache.name)
+                im.save(tmp, "JPEG", quality=92)
+                os.replace(tmp, cache)
+        return cache
+
+    def edit_info(self, slug: str, name: str) -> dict:
+        ev = self.event(slug)
         led = Ledger(ev.state_db)
         try:
-            n = notify.build(ev, led)
-            if n is None:
-                return {"count": 0, "message": "", "wa_link": ""}
-            led.record_notice(n.count, n.message)
+            e = led.get_edit(name) or {}
         finally:
             led.close()
-        with open(ev.root / "notices.log", "a", encoding="utf-8") as fh:
-            fh.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t+{n.count}\t{n.wa_link}\n")
-        return {"count": n.count, "message": n.message, "wa_link": n.wa_link}
+        try:
+            self._editable(ev, name)
+            editable = True
+        except StudioError:
+            editable = False
+        return {"name": name, "adjust": adjust.clean(e.get("adjust")), "preset": e.get("preset", ""),
+                "editable": editable}
+
+    def auto_adjust(self, slug: str, name: str) -> dict:
+        ev = self.event(slug)
+        self._editable(ev, name)
+        with Image.open(self._small_original(ev, name)) as im:
+            return {"adjust": adjust.auto(im)}
+
+    def adjust_preview(self, slug: str, name: str, values: dict) -> bytes:
+        """The photo with these slider values, Look and signature, small and fast (not saved)."""
+        import io
+        ev = self.event(slug)
+        self._editable(ev, name)
+        with Image.open(self._small_original(ev, name)) as im:
+            out = render(im, ev, values, long_edge=PREVIEW_EDGE)
+        buf = io.BytesIO()
+        out.save(buf, "JPEG", quality=85)
+        return buf.getvalue()
+
+    def adjust_photo(self, slug: str, name: str, values: dict, preset: str = "") -> dict:
+        """Treats the photo again from the camera original with these values (same name, same place)."""
+        ev = self.event(slug)
+        values = adjust.clean(values)
+        self._editable(ev, name)
+        led = Ledger(ev.state_db)
+        try:
+            orig = self._original(ev, led, name)
+        finally:
+            led.close()
+        tmp = ev.review / f".{name}.adjust.jpg"
+        treat_photo(orig, tmp, ev, values)
+        with self.lock:
+            try:
+                dst = self._editable(ev, name)
+            except StudioError:
+                tmp.unlink(missing_ok=True)  # approved meanwhile: it keeps the version Levi approved
+                raise
+            st = dst.stat()
+            os.replace(tmp, dst)
+            os.utime(dst, (st.st_atime, st.st_mtime))  # keeps its place in the review order
+            led = Ledger(ev.state_db)
+            try:
+                led.set_edit(name, adjust=values, preset=str(preset or "")[:40] if not adjust.is_neutral(values) else "")
+            finally:
+                led.close()
+        return {"name": name, "v": _version(dst), "adjust": values}
+
+    # client SMS (Quo) ----------------------------------------------------------
+    def sms_log(self, slug: str, limit: int = 50) -> list[dict]:
+        return sms.read_log(self.event(slug).root / "sms.log", limit)
+
+    def send_sms(self, slug: str, kind: str = "update", auto: bool = False) -> dict:
+        """kind = start (gallery link, at the beginning) | update (+N new photos since the last notice).
+        Returns {"count", "message", "sent", "log"}; count 0 + sent False = nothing new to tell."""
+        if kind not in ("start", "update"):
+            raise StudioError("unknown message")
+        ev = self.event(slug)
+        if not ev.gallery_link:  # the Hub may not have answered yet: one more try now
+            if ev.publish_backend == "hub" and secrets.has(hub.key_name(ev)):
+                self.refresh_gallery(slug)
+            elif ev.publish_backend == "hub" and hub.studio_linked():
+                self.ensure_gallery(slug)
+            ev = self.event(slug)
+        if not ev.gallery_link:
+            raise StudioError("The gallery isn't ready yet: check the internet and try again in a minute."
+                              if ev.publish_backend == "hub" and hub.studio_linked() else
+                              "No gallery yet: connect the app to the Hub (Setup → Gallery)."
+                              if ev.publish_backend == "hub" else
+                              "Add the gallery link to send the client (Edit → Advanced).")
+        if not ev.client_mobile:
+            raise StudioError("Add the client's mobile (Edit event) to send SMS.")
+        logf = ev.root / "sms.log"
+        led = Ledger(ev.state_db)
+        try:
+            if kind == "start":
+                count, msg = 0, START_TEMPLATE.format(event=ev.name, link=ev.gallery_link)
+            else:
+                n = notify.build(ev, led)
+                if n is None:
+                    return {"count": 0, "message": "", "sent": False, "log": sms.read_log(logf, 20)}
+                count, msg = n.count, n.message
+            try:
+                r = sms.send(ev.client_mobile, msg, self.settings().get("sms_from") or sms.STUDIO_NUMBER)
+            except sms.SMSError as exc:
+                sms.log_entry(logf, ev.client_mobile, kind + (" (auto)" if auto else ""), "failed", str(exc), count)
+                raise StudioError(str(exc)) from exc
+            # the gallery-link SMS also starts the clock for the first hourly update
+            led.record_notice(count, msg)
+        finally:
+            led.close()
+        sms.log_entry(logf, ev.client_mobile, kind + (" (auto)" if auto else ""), r["status"], "", count)
+        return {"count": count, "message": msg, "sent": True, "log": sms.read_log(logf, 20)}
+
+    def auto_notify(self, ev: Event, now: float | None = None) -> dict | None:
+        """Hourly SMS for the live event: only with new approved photos in the gallery."""
+        now = time.time() if now is None else now
+        if not (ev.client_mobile and ev.gallery_link and sms.configured()):
+            return None
+        if now - self._auto_try.get(ev.slug, 0) < NOTICE_RETRY:
+            return None
+        led = Ledger(ev.state_db)
+        try:
+            last = led.last_notice_at()
+            new = led.sent_since(last)
+        finally:
+            led.close()
+        start = last or float(ev.extra.get("app", {}).get("live_since") or now)
+        if not new or now - start < NOTICE_EVERY:
+            return None
+        self._auto_try[ev.slug] = now
+        try:
+            return self.send_sms(ev.slug, "update", auto=True)
+        except StudioError as exc:
+            log.warning("hourly SMS failed (%s); trying again in 5 min", exc)
+            return None
+
+    # setup (first use) -----------------------------------------------------------
+    def setup(self) -> dict:
+        s = self.settings()
+        looks = self.looks.all()
+        linked = hub.studio_linked()
+        return {
+            "camera": bool(s.get("camera_ok_at")),
+            "look": any(not x["missing"] for x in looks),
+            "gallery": s.get("gallery_default") == "folder" or linked,
+            "hub_linked": linked,
+            "sms": sms.configured() and bool(s.get("sms_test_ok_at")),
+            "sms_key": sms.configured(), "owner_mobile": s.get("owner_mobile", ""),
+            "gallery_default": s.get("gallery_default") or "hub", "sms_from": s.get("sms_from"),
+        }
+
+    def save_hub_link(self, key: str) -> dict:
+        """Setup → Gallery: the one-time Hub connection (Levi). Checked with the Hub before it is kept."""
+        key = (key or "").strip()
+        if not re.fullmatch(hub.STUDIO_KEY_RE, key):
+            raise StudioError("That doesn't look like the LiveFrame connection key from the Hub (starts with lfs_).")
+        try:
+            hub.check_studio(self.settings()["hub_url"], key)
+        except hub.HubError as exc:
+            raise StudioError("The Hub didn't accept this key (or there's no internet): " + str(exc)) from exc
+        secrets.set(hub.STUDIO_KEY, key)
+        self.save_settings(gallery_default="hub", hub_linked_at=int(time.time()))
+        return self.setup()
+
+    def save_sms_key(self, key: str) -> dict:
+        try:
+            sms.save_key(key)
+        except sms.SMSError as exc:
+            raise StudioError(str(exc)) from exc
+        self.save_settings(sms_test_ok_at=0)
+        return self.setup()
+
+    def test_sms(self, mobile: str) -> dict:
+        number = normalize_mobile(mobile)
+        if not number:
+            raise StudioError("Your mobile: use the country code, e.g. +1 407 555 0123.")
+        self.save_settings(owner_mobile=number)
+        text = "LiveFrame ECS test: SMS is connected. — Eleven Creative Studio"
+        logf = self.home / "sms-test.log"
+        try:
+            r = sms.send(number, text, self.settings().get("sms_from") or sms.STUDIO_NUMBER)
+        except sms.SMSError as exc:
+            sms.log_entry(logf, number, "test", "failed", str(exc))
+            raise StudioError(str(exc)) from exc
+        sms.log_entry(logf, number, "test", r["status"])
+        self.save_settings(sms_test_ok_at=int(time.time()))
+        return self.setup()
 
     # recap --------------------------------------------------------------
     def start_recap(self, slug: str, music: str | None, bpm: float = 120.0, duration: float = 45.0) -> dict:
@@ -463,6 +813,8 @@ class Studio:
         """One engine cycle: route camera files, treat, pick up decisions, then upload the queue."""
         online = self.check_internet() if online is None else online
         done = {"routed": 0, "treated": 0, "sent": 0}
+        if self.camera is not None and self.camera.last_seen and not self.settings().get("camera_ok_at"):
+            self.save_settings(camera_ok_at=int(self.camera.last_seen))  # Setup step 1 turns green
         work: list[Event] = []
         with self.lock:
             ev = self.active_event()
@@ -472,8 +824,8 @@ class Studio:
                 led = Ledger(ev.state_db)
                 st = pipeline.Stats()
                 try:
-                    pipeline.ingest(ev, led, st, settle)
-                    pipeline.release(ev, led, st)
+                    pipeline.ingest(ev, led, st, settle, self.adjust.active())
+                    pipeline.release(ev, led, st, self.undo_hold)
                 finally:
                     led.close()
                 done["treated"] = st.treated
@@ -488,7 +840,7 @@ class Studio:
                     if qe.slug != (ev.slug if ev else None) and qe.approved.is_dir():
                         led = Ledger(qe.state_db)
                         try:
-                            pipeline.release(qe, led, pipeline.Stats())
+                            pipeline.release(qe, led, pipeline.Stats(), self.undo_hold)
                         finally:
                             led.close()
                     work.append(qe)
@@ -501,9 +853,26 @@ class Studio:
                 finally:
                     led.close()
                 done["sent"] += st.sent
-                if qe.publish_backend == "hub" and not qe.gallery_link:
+                if qe.publish_backend == "hub" and not qe.gallery_link and secrets.has(hub.key_name(qe)):
                     self.refresh_gallery(qe.slug)
+            self._create_missing_galleries()
+            if ev is not None:
+                try:
+                    if self.auto_notify(self.event(ev.slug)):
+                        done["notified"] = 1
+                except (StudioError, ConfigError):
+                    pass
         return done
+
+    def _create_missing_galleries(self) -> None:
+        """Events made while offline (or before the Hub answered) get their gallery as soon as possible."""
+        if not hub.studio_linked():
+            return
+        now = time.time()
+        for e in self.events():
+            if (e.get("backend") == "hub" and not e.get("hub_key") and e.get("status") in ("draft", "live", "paused")
+                    and now - self._gallery_try.get(e["slug"], 0) >= GALLERY_RETRY):
+                self.ensure_gallery(e["slug"])
 
     def start(self, interval: float = 1.5) -> None:
         def loop():
@@ -524,6 +893,7 @@ class Studio:
         ev = self.active_event()
         cam = self.camera.as_dict() if self.camera else {"connected": False, "disabled": True}
         return {"camera": cam, "online": self.net.online, "active": ev.slug if ev else "",
+                "active_name": ev.name if ev else "", "setup": self.setup(),
                 "inbox_waiting": sum(1 for p in self.inbox.rglob("*") if p.is_file() and not p.name.startswith(".")),
-                "settings": self.settings(), "recaps": self.recaps,
+                "settings": self.settings(), "recaps": self.recaps, "preset": self.adjust.active(),
                 "version": __version__, "home": str(self.home)}

@@ -52,7 +52,7 @@ if [[ -z "$PY" ]]; then
   UV="$CACHE/uv/uv"
   if [[ ! -x "$UV" ]] || [[ "$("$UV" --version 2>/dev/null)" != "uv $UV_VERSION"* ]]; then
     case "$(uname -m)" in arm64) T=aarch64-apple-darwin ;; *) T=x86_64-apple-darwin ;; esac
-    echo "baixando o uv $UV_VERSION…"
+    echo "baixando o uv ${UV_VERSION}…"
     rm -rf "$CACHE/uv" && mkdir -p "$CACHE/uv"
     curl -fsSL "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-$T.tar.gz" \
       | tar -xz -C "$CACHE/uv" --strip-components 1
