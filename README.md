@@ -1,5 +1,13 @@
 # LiveFrame ECS
 
+## V2.2.3 · vertical inteira, ajustes finos, Before / After e aviso por email (30/11/2026)
+
+- **Foto vertical inteira**: no box de revisão, nas miniaturas e na prévia do ajuste, toda foto aparece inteira, centralizada sobre fundo escuro (sem corte). O zoom 100% (`F`) continua. A vertical aprovada sai inteira na galeria, com a assinatura vertical.
+- **Ajustes mais finos**: cada slider vai de -100 a +100, de 1 em 1, numa curva suave perto do 0 (o +10 do Exposure é +0.02 EV). Valor ao lado de cada slider; com o slider em foco, seta = 1 passo, `Shift`+seta = 10; duplo clique zera só aquele. O valor gravado é o real, então os presets já salvos ficam com a mesma força.
+- **Before / After**: botão no painel da revisão (fixa) e tecla `B` (segurar = espiar). Mostra o original da câmera sem ajuste e sem Look, com o selo "Before". Só para olhar: não muda o ajuste nem o que é aprovado; trocar de foto volta para a tratada. Rota `/before/<evento>/<foto>`.
+- Foto nova nunca aparece como "Adjusted": o box limpa o ajuste da foto anterior antes de abrir a próxima.
+- **Aviso por email**: no New event / Edit event, "Notify the client by" (SMS, Email ou SMS + Email; padrão SMS) e o campo "Client email". O email tem o mesmo conteúdo do SMS (link da galeria, aviso de hora em hora, Send update now) e é enviado **pelo Hub** (`POST /api/liveframe/notify`, com a chave da galeria; evento de Drive usa a ligação do app), com o remetente do Hub. Nenhuma chave de email no Mac. Setup → Notices → *Send test email* (vai para o email do estúdio configurado no Hub). O registro na tela mostra SMS e email juntos. Com "SMS", nada muda.
+
 ## V2.2.2 · revisão num box central + 100% para conferir foco (30/11/2026)
 
 - **Clique numa foto** da grade: abre um box no centro da tela com a foto grande à esquerda e, à direita, Approve / Reject, Auto, Adjust e presets. O painel fixo ao lado da grade saiu.

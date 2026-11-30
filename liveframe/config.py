@@ -42,6 +42,8 @@ class Event:
     gallery_link: str = ""
     client_mobile: str = ""         # client's mobile for the SMS notices, E.164 (+14075550123)
     notice_template: str = DEFAULT_NOTICE
+    client_email: str = ""          # V2.2.3: client's email for the same notices (sent by the Hub)
+    notice_channel: str = "sms"     # how the client gets the notices: sms | email | both
     extra: dict = field(default_factory=dict)
 
     # folders -----------------------------------------------------------
@@ -123,6 +125,8 @@ def load_event(config_file: str | Path) -> Event:
         # client_whatsapp: events saved before v2.1 (the number is the same mobile)
         client_mobile=normalize_mobile(ntf.get("client_mobile") or ntf.get("client_whatsapp") or ""),
         notice_template=_notice_template(ntf.get("template")),
+        client_email=normalize_email(ntf.get("client_email") or ""),
+        notice_channel=ntf.get("channel") if ntf.get("channel") in CHANNELS else "sms",
         extra=raw,
     )
     validate(event)
@@ -135,6 +139,16 @@ def normalize_mobile(value: str) -> str:
     if len(digits) == 10:
         digits = "1" + digits
     return "+" + digits if 11 <= len(digits) <= 15 else ""
+
+
+CHANNELS = ("sms", "email", "both")
+EMAIL_RE = re.compile(r"[^\s@<>()\",;:]+@[^\s@<>()\",;:]+\.[A-Za-z]{2,}")
+
+
+def normalize_email(value: str) -> str:
+    """Trimmed email, or '' when empty or not an email address."""
+    v = str(value or "").strip()
+    return v if len(v) <= 200 and EMAIL_RE.fullmatch(v) else ""
 
 
 def _notice_template(value: str | None) -> str:

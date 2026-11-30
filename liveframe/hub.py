@@ -92,3 +92,28 @@ def create_gallery(hub_url: str, event_id: str, title: str, client: str = "") ->
         raise HubError("the app is not connected to the Hub (Setup → Gallery)")
     body = json.dumps({"event": event_id, "title": title, "client": client}).encode()
     return _request(hub_url, key, "POST", "/api/liveframe/event", body, {"content-type": "application/json"})
+
+
+def send_email(event: Event, kind: str, to: str, count: int = 0) -> dict:
+    """V2.2.3: the Hub emails the client the gallery link (start) or "+N new photos" (update).
+    Hub events use the gallery key; Drive events the studio key with the event's own link.
+    Returns {sent, reason?}; raises HubError when the Hub can't be reached or refuses."""
+    payload = {"kind": kind, "to": to, "count": count}
+    if event.publish_backend == "hub" and (os.environ.get("LIVEFRAME_HUB_KEY") or secrets.has(key_name(event))):
+        key = _key(event)
+    else:
+        key = secrets.get(STUDIO_KEY)
+        if not key:
+            raise HubError("Email goes out through the Hub: connect the app first (Setup → Gallery).")
+        payload.update(event=event.slug, title=event.name, link=event.gallery_link)
+    return _request(event.hub_url, key, "POST", "/api/liveframe/notify", json.dumps(payload).encode(),
+                    {"content-type": "application/json"})
+
+
+def test_email(hub_url: str) -> dict:
+    """Setup → Notices → Send test email (to the studio inbox set in the Hub) → {sent, to, reason?}."""
+    key = secrets.get(STUDIO_KEY)
+    if not key:
+        raise HubError("Connect the app to the Hub first (Setup → Gallery).")
+    return _request(hub_url, key, "POST", "/api/liveframe/notify", json.dumps({"kind": "test"}).encode(),
+                    {"content-type": "application/json"})

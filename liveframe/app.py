@@ -132,6 +132,9 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 3 and parts[0] == "original":
                     p = studio.focus_photo(parts[1], parts[2])
                     return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)
+                if len(parts) == 3 and parts[0] == "before":
+                    p = studio.before_photo(parts[1], parts[2])  # V2.2.3 Before / After: camera original, no Look
+                    return self._file(p, "image/jpeg", cache=True) if p else self._json({"error": "not found"}, 404)
                 if len(parts) == 3 and parts[0] == "photo":
                     p = studio.find_photo(parts[1], parts[2])
                     return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)
@@ -183,6 +186,8 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     return self._json(studio.save_hub_link(str(body.get("key", ""))))
                 if parts == ["api", "setup", "sms-key"]:
                     return self._json(studio.save_sms_key(str(body.get("key", ""))))
+                if parts == ["api", "setup", "email-test"]:
+                    return self._json(studio.test_email())
                 if parts == ["api", "setup", "sms-test"]:
                     return self._json(studio.test_sms(str(body.get("mobile", ""))))
                 if parts == ["api", "events"]:
