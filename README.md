@@ -1,5 +1,11 @@
 # LiveFrame ECS
 
+## V2.3.1 · Auto que lê a foto e miniaturas que não ficam pretas (04/12/2026)
+
+- **Auto lê a própria foto.** A exposição agora é medida como um fotômetro (média logarítmica da luz): foto escura sobe para um meio saudável mesmo com abajur ou janela no quadro; foto bem exposta fica com Exposure 0; foto clara só desce se estiver estourada de verdade (no máximo −0,6 EV).
+- **Balanço de branco pequeno e por foto.** Só contam os tons quase cinza (parede, camisa, chão), nunca pele, madeira ou cor de marca, e nada estourado. Temperature tira só parte da luz quente/fria (o ambiente mantém um pouco do clima) e Tint só o verde/magenta que sobra depois do verde natural da luz quente, então sala quente não fica rosa. Limites suaves: Temperature até ±18 (o slider mostra até ±42) e Tint até ±8 (±28); cada foto ganha o seu valor, não um valor fixo. Foto sem nada cinza (palco todo azul) usa a foto inteira com metade da força.
+- **Miniaturas da aba Rejected (e das outras) não ficam pretas.** Duas causas: (1) quando a grade redesenhava enquanto as miniaturas ainda carregavam, o navegador pedia a mesma miniatura de novo e dois pedidos escreviam o mesmo arquivo temporário: um falhava e a miniatura virava um quadrado preto; (2) a grade reiniciava as miniaturas a cada foto nova. Agora um pedido por arquivo (os outros esperam e reaproveitam), arquivo temporário próprio, a grade mantém as miniaturas que já estão carregando e pede de novo a que falhar. A foto da câmera é lida já reduzida (draft do JPEG), bem mais rápido em fotos de 24 MP.
+
 ## V2.3 · Looks opcionais, avisos no app, sem recap, apagar evento, fotos de outra câmera e painel de tratamento (04/12/2026)
 
 - **Looks: LUT e assinatura opcionais.** No New Look / Edit Look, duas escolhas claras: *Color* = **No color change** ou **Use a LUT (.cube)**; *Signature* = **No signature** (primeira opção e padrão de Look novo), *Full frame* ou *Corner logo*. As caixas de arquivo só aparecem para o que está ligado. Look sem LUT e sem assinatura salva e funciona (só o tamanho vale). Já vem o Look **Original** (sem LUT, sem assinatura, 2048 px); Macs de antes recebem o Original uma vez (se for apagado, não volta).

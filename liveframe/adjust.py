@@ -134,13 +134,65 @@ def _luma_hist(img: Image.Image) -> list[int]:
     return img.convert("L").histogram()
 
 
-def auto(img: Image.Image) -> dict:
-    """One click, like Lightroom's Auto (V2.3): a well-exposed, natural photo.
+def _log_key(hist: list[int]) -> float:
+    """How bright the photo looks, like a light meter: the log-average of the light (linear), back in 0–1.
 
-    - Exposure only lifts a photo that is clearly dark; a correctly exposed photo keeps its light, and a bright
-      photo is brought down only when it is really over (most of it near white), and only a little.
+    A bright window or lamp barely moves it, so a dark room with one light still reads as dark."""
+    total = sum(hist) or 1
+    acc = sum(n * math.log(((i + 0.5) / 256) ** GAMMA + 0.001) for i, n in enumerate(hist) if n)
+    return max(0.0, math.exp(acc / total) - 0.001) ** (1 / GAMMA)
+
+
+PLANCK_GREEN = 0.11   # warm / cool light (a lamp, the sky) carries this much green per stop of red ↔ blue
+AUTO_TEMP_MAX = 18    # Auto moves Temperature / Tint only a little (stored values; the slider shows ≤ ±42 / ±28)
+AUTO_TINT_MAX = 8
+
+
+def _white_balance(small: Image.Image) -> tuple[int, int]:
+    """Temperature / Tint that bring the photo's neutral grays (walls, shirts, floor) closer to gray.
+
+    V2.3.1: only pixels that are really near gray count (never skin, wood, brand colors), clipped ones don't,
+    and if the photo has almost none, the whole photo is read at half strength. The cast is measured in
+    linear light; Temperature takes part of the warm/cool cast (the room keeps a bit of its mood) and Tint
+    only the green/magenta that is left after the warm/cool light's own green, so a warm room never turns
+    pink. Each photo gets its own values, small ones."""
+    s_chan = small.convert("HSV").getchannel("S")
+    # near gray = saturation under 18 %, or the least saturated 30 % of the photo when a strong cast tints
+    # every white (still under 30 %, so skin, wood and brand colors never count)
+    limit = min(77, max(46, int(_pct(s_chan.histogram(), 0.30) * 255) + 1))
+    gray = s_chan.point(lambda v: 255 if v < limit else 0)
+    lum = small.convert("L").point(lambda v: 255 if 25 < v < 235 else 0)         # no deep shadows, no clipped
+    mask = ImageChops.multiply(gray, lum)
+    strength = 1.0
+    if sum(mask.histogram()[128:]) < 0.04 * small.width * small.height:
+        # almost nothing gray (a blue-lit stage, a photo tinted all over): the whole photo, at half strength
+        # (only when the mid tones are most of the frame: in a blown-out photo they are just the colored bits)
+        mask, strength = lum, 0.5
+        if sum(mask.histogram()[128:]) < 0.5 * small.width * small.height:
+            return 0, 0
+    linear = small.point([((i + 0.5) / 256) ** GAMMA * 255 for i in range(256)] * 3)
+    r, g, b = (max(v, 1e-3) for v in ImageStat.Stat(linear, mask).mean)
+    rb = math.log2(r / b)                                     # + = warm (red over blue)
+    gm = math.log2(g / math.sqrt(r * b)) - PLANCK_GREEN * rb  # + = greenish, beyond the light's own green
+    rb = math.copysign(max(0.0, abs(rb) - 0.15), rb)          # beige walls / a touch of warmth stay as they are
+    gm = math.copysign(max(0.0, abs(gm) - 0.04), gm)
+    temp = -0.3 * strength * 100 * (rb / 2) / TEMP_STOPS      # warm → a bit cooler, cool → a bit warmer
+    tint = 0.5 * strength * 100 * gm / TINT_STOPS             # greenish → magenta, magenta → green
+    # soft limit (never a fixed value): a stronger cast still gets a slightly bigger move than a mild one
+    temp = int(round(AUTO_TEMP_MAX * math.tanh(temp / AUTO_TEMP_MAX)))
+    tint = int(round(AUTO_TINT_MAX * math.tanh(tint / AUTO_TINT_MAX)))
+    return (0 if abs(temp) < 3 else temp), (0 if abs(tint) < 3 else tint)
+
+
+def auto(img: Image.Image) -> dict:
+    """One click, like Lightroom's Auto (V2.3.1): reads the photo's own histogram and grays.
+
+    - Exposure: measured like a light meter (log-average), so a dark photo is lifted toward a healthy middle
+      even with a lamp or window in it; a well-exposed photo keeps its light (0); a bright one is brought down
+      only when it is really over (most of it near white), and only a little.
     - Highlights recover clipped areas, Shadows open the dark ones a little, Whites / Blacks set the ends of
-      the histogram, Contrast only when the photo is flat. Neutral white balance (Temperature / Tint).
+      the histogram, Contrast only when the photo is flat. All small.
+    - White balance: small Temperature / Tint moves from the photo's near-gray areas (see _white_balance).
     - Safety net: the result is measured, and if the photo came out darker than it was (and it wasn't
       overexposed), whatever darkened it is taken back. The sliders show what changed, to fine-tune.
     """
@@ -150,41 +202,26 @@ def auto(img: Image.Image) -> dict:
     total = sum(lum) or 1
     median, mean = _pct(lum, 0.5), sum(i * n for i, n in enumerate(lum)) / total / 255
     clipped0 = sum(lum[250:]) / total
-    key = 0.5 * median + 0.5 * mean  # a robust "how bright is it" (one huge white wall can't fool it)
+    key = 0.5 * median + 0.5 * mean   # for the safety net and "really over"
+    meter = _log_key(lum)             # for the exposure: what a light meter reads (sRGB 0–1, ~0.46 = middle)
 
     # exposure ---------------------------------------------------------------------------------------
     ev = 0.0
-    if key < 0.36:                                   # dark: lift toward a healthy middle
-        ev = 0.8 * GAMMA * math.log2(0.44 / max(key, 0.02))
-        # don't push what is already bright into white: the 99th percentile may reach ~0.97 at most
+    overexposed = key > 0.70 and clipped0 > 0.08
+    if meter < 0.40:                                 # dark: lift toward a healthy middle
+        ev = 0.9 * GAMMA * math.log2(0.46 / max(meter, 0.02))
+        # don't push what is already bright into white: the 99th percentile may reach ~0.97, plus a bit
+        # (Highlights recovers it below); a lamp in the frame never stops a dark photo from being lifted
         p99 = max(_pct(lum, 0.99), 0.05)
         room = GAMMA * math.log2(0.97 / p99) if p99 < 0.97 else 0.0
-        ev = min(ev, max(room, 0.35) + 0.5)          # a bit past it is fine: Highlights recovers it below
-    elif key > 0.70 and clipped0 > 0.08:             # really over: most of it near white, lots clipped
+        ev = min(ev, max(room, 0.4) + 0.6)
+    elif overexposed:                                # really over: most of it near white, lots clipped
         ev = -min(0.6, 0.6 * GAMMA * math.log2(key / 0.62))
     ev = max(-0.6, min(2.0, ev))
-    if abs(ev) < 0.1:
+    if abs(ev) < 0.15:
         ev = 0.0
 
-    # white balance: the near-neutral mid tones (walls, shirts, floor) should be gray, in linear light.
-    # Strongly colored areas (brand walls, red cars) don't count, so they never tint the photo.
-    # "near-neutral" = the least saturated third of the photo (so an overall blue or green cast still counts)
-    s_chan = small.convert("HSV").getchannel("S")
-    limit = max(60, int(_pct(s_chan.histogram(), 0.35) * 255) + 1)
-    sat = s_chan.point(lambda v: 255 if v < limit else 0)
-    mid = ImageChops.multiply(small.convert("L").point(lambda v: 255 if 30 < v < 240 else 0), sat)
-    linear = small.point([round(((i / 255) ** GAMMA) * 255) for i in range(256)] * 3)
-    stat = ImageStat.Stat(linear, mid)
-    sums, n = stat.sum, stat.count[0]
-    neutral = (sum(mid.histogram()[128:]) / total) if n else 0.0
-    temp = tint = 0
-    if neutral > 0.05 and min(sums) > 0:
-        temp = 0.5 * 100 * math.log2(sums[2] / sums[0]) / (2 * TEMP_STOPS)      # bluish → warm it up
-        temp = int(round(max(-35, min(35, temp))))
-        tint = 0.4 * 100 * math.log2(sums[1] / math.sqrt(sums[0] * sums[2])) / TINT_STOPS  # greenish → magenta
-        tint = int(round(max(-20, min(20, tint))))
-        temp = 0 if abs(temp) < 5 else temp
-        tint = 0 if abs(tint) < 5 else tint
+    temp, tint = _white_balance(small)
 
     # tones after the exposure -----------------------------------------------------------------------
     k = 2 ** ev
@@ -193,13 +230,13 @@ def auto(img: Image.Image) -> dict:
         moved[int(round(min(1.0, ((i / 255) ** GAMMA) * k) ** (1 / GAMMA) * 255))] += cnt
     clipped = sum(moved[250:]) / total
     dark = sum(moved[:20]) / total
-    highlights = -int(round(min(50, 15 + clipped * 400))) if clipped > 0.015 else 0
-    shadows = int(round(min(35, 8 + dark * 250))) if dark > 0.03 else 0
+    highlights = -int(round(min(45, 12 + clipped * 350))) if clipped > 0.02 else 0
+    shadows = int(round(min(30, 6 + dark * 200))) if dark > 0.04 else 0
     p_lo, p_hi = _pct(moved, 0.005), _pct(moved, 0.995)
-    blacks = -int(round(min(20, (p_lo - 0.03) * 250))) if p_lo > 0.06 else 0       # washed-out blacks
-    whites = int(round(min(25, (0.93 - p_hi) * 150))) if p_hi < 0.88 else 0         # dull whites
+    blacks = -int(round(min(10, (p_lo - 0.06) * 120))) if p_lo > 0.10 else 0       # washed-out blacks
+    whites = int(round(min(20, (0.93 - p_hi) * 120))) if p_hi < 0.86 else 0        # dull whites
     spread = _pct(moved, 0.95) - _pct(moved, 0.05)
-    contrast = int(round(min(20, (0.70 - spread) * 80))) if spread < 0.62 else 0      # only a flat photo
+    contrast = int(round(min(10, (0.62 - spread) * 60))) if spread < 0.50 else 0     # only a flat photo
     adj = clean({"exposure": ev, "contrast": contrast, "highlights": highlights, "shadows": shadows,
                  "whites": whites, "blacks": blacks, "temperature": temp, "tint": tint,
                  "vibrance": 0, "saturation": 0})
@@ -209,7 +246,6 @@ def auto(img: Image.Image) -> dict:
         h = _luma_hist(apply(small, adjust_values))
         return 0.5 * _pct(h, 0.5) + 0.5 * sum(i * n for i, n in enumerate(h)) / (sum(h) or 1) / 255
 
-    overexposed = key > 0.70 and clipped0 > 0.08
     if not overexposed:
         for _ in range(4):
             if bright(adj) >= key - 0.01:

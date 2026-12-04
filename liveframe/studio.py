@@ -73,6 +73,43 @@ def _changed(p: Path) -> float:
     return max(st.st_mtime, st.st_ctime)
 
 
+_SMALL_LOCKS: dict[str, threading.Lock] = {}
+_SMALL_LOCKS_GUARD = threading.Lock()
+
+
+def _small_jpeg(src: Path, dst: Path, size: int, quality: int, fresh: bool = True) -> Path:
+    """Cached small copy of a photo (thumbnails, the quick-fix preview source), with the camera's color profile.
+
+    V2.3.1: the grid can ask for the same thumbnail twice at once (it repaints while a photo is still
+    loading). One writer per file (the others wait and reuse it) and a temp name of its own, so a request
+    never gets a half-written or missing file (that was the black thumbnail in Rejected). The camera JPEG
+    is decoded already reduced (draft), which makes a 24 MP photo several times faster."""
+    def ok() -> bool:
+        return dst.exists() and (not fresh or dst.stat().st_mtime >= _changed(src))
+
+    if ok():
+        return dst
+    with _SMALL_LOCKS_GUARD:
+        lock = _SMALL_LOCKS.setdefault(str(dst), threading.Lock())
+    with lock:
+        if ok():
+            return dst
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst.with_name(f".{threading.get_ident()}.{dst.name}")
+        try:
+            with Image.open(src) as im:
+                icc = im.info.get("icc_profile")
+                if im.format == "JPEG":
+                    im.draft("RGB", (size, size))  # decodes at 1/2, 1/4 or 1/8, never below the size asked
+                im = ImageOps.exif_transpose(im).convert("RGB")
+                im.thumbnail((size, size), Image.LANCZOS)
+                im.save(tmp, "JPEG", quality=quality, **({"icc_profile": icc} if icc else {}))
+            os.replace(tmp, dst)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return dst
+
+
 def _version(p: Path) -> int:
     return int(_changed(p) * 1000)
 
@@ -656,16 +693,7 @@ class Studio:
             return None
         size = min(max(size, 120), 1600)
         thumb = self.event(slug).root / ".thumbs" / f"{size}c_{name}"  # V2.3 "c": keeps the color profile
-        if not thumb.exists() or thumb.stat().st_mtime < _changed(src):
-            thumb.parent.mkdir(parents=True, exist_ok=True)
-            with Image.open(src) as im:
-                icc = im.info.get("icc_profile")
-                im = ImageOps.exif_transpose(im).convert("RGB")
-                im.thumbnail((size, size), Image.LANCZOS)
-                tmp = thumb.with_name("." + thumb.name)
-                im.save(tmp, "JPEG", quality=86, **({"icc_profile": icc} if icc else {}))
-                os.replace(tmp, thumb)
-        return thumb
+        return _small_jpeg(src, thumb, size, 86)
 
     # event card cover (V2.2.1) ----------------------------------------------
     def _cover_pool(self, ev: Event) -> list[str]:
@@ -834,14 +862,7 @@ class Studio:
                 orig = self._original(ev, led, name)
             finally:
                 led.close()
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            with Image.open(orig) as im:
-                icc = im.info.get("icc_profile")
-                im = ImageOps.exif_transpose(im).convert("RGB")
-                im.thumbnail((PREVIEW_EDGE, PREVIEW_EDGE), Image.LANCZOS)
-                tmp = cache.with_name("." + cache.name)
-                im.save(tmp, "JPEG", quality=92, **({"icc_profile": icc} if icc else {}))  # V2.3: same colors
-                os.replace(tmp, cache)
+            _small_jpeg(orig, cache, PREVIEW_EDGE, 92, fresh=False)  # V2.3: same colors
         return cache
 
     def edit_info(self, slug: str, name: str) -> dict:
