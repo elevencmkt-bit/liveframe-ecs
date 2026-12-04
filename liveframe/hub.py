@@ -117,3 +117,16 @@ def test_email(hub_url: str) -> dict:
         raise HubError("Connect the app to the Hub first (Setup → Gallery).")
     return _request(hub_url, key, "POST", "/api/liveframe/notify", json.dumps({"kind": "test"}).encode(),
                     {"content-type": "application/json"})
+
+
+def delete_gallery(event: Event) -> dict:
+    """V2.3 (Delete event → "Also delete the client gallery"): the Hub deletes the event's gallery and its
+    photos, so the client link stops working. Contract: POST /api/liveframe/delete with the gallery key
+    (Bearer lf_…) → {"deleted": true}. A Hub without this route answers 404: nothing is deleted then."""
+    try:
+        return _call(event, "POST", "/api/liveframe/delete", b"{}", {"content-type": "application/json"})
+    except HubError as exc:
+        if str(exc).startswith("Hub 404"):
+            raise HubError("The Hub can't delete galleries from the app yet. Delete it in the Hub "
+                           "(Galleries), or uncheck “Also delete the client gallery”.") from exc
+        raise

@@ -32,7 +32,7 @@ class TestV21(Base):
 
     def test_builtin_looks_and_missing_files(self):
         looks = {x["slug"]: x for x in self.st.looks.all()}
-        self.assertEqual(set(looks), {"ecs-clean", "ecs-neutral"})
+        self.assertEqual(set(looks), {"original", "ecs-clean", "ecs-neutral"})  # V2.3: + Original
         self.assertIn("ECS_Clean_v1.cube", looks["ecs-clean"]["missing"])
         self.assertNotIn("ECS_Neutral_identity.cube", looks["ecs-neutral"]["missing"])  # written by the app
         with self.assertRaises(StudioError):

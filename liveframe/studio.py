@@ -12,6 +12,8 @@ folder (~/LiveFrame, or LIVEFRAME_HOME):
     work/<slug>/          the event's folders (incoming, review, sent, ...) and ledger
 
 One event is live at a time (one camera). Pausing keeps camera files in inbox/ until play.
+V2.3: photos added by hand (Add photos, or dropped in Finder in work/<slug>/incoming) enter the same flow
+in any open event (draft, live or paused), not only the live one. LiveFrame is photo only: no recap.
 Closing stops intake; anything still in the queue keeps uploading until it is empty.
 """
 from __future__ import annotations
@@ -19,10 +21,12 @@ from __future__ import annotations
 import json
 import logging
 import os
+import platform
 import random
 import re
 import shutil
 import socket
+import subprocess
 import threading
 import time
 import tomllib
@@ -32,7 +36,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
-from . import __version__, adjust, hub, notify, pipeline, recap, secrets, sms
+from . import __version__, adjust, hub, notify, pipeline, secrets, sms
 from .config import CHANNELS, DEFAULT_HUB_URL, ConfigError, Event, load_event, normalize_email, normalize_mobile
 from .looks import LookError, Looks
 from .state import Ledger, sha1_of
@@ -120,7 +124,7 @@ class Studio:
         self._gallery_try: dict[str, float] = {}
         self.net = Net()
         self.camera = None              # ftpserver.CameraStatus when the FTP server runs
-        self.recaps: dict[str, dict] = {}
+        self._seen: dict[str, tuple[int, float]] = {}  # V2.3: incoming file → (size, first seen) to know it's done
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -335,8 +339,8 @@ class Studio:
             if slug is None:
                 base = slugify(name) or "event"
                 slug, n = base, 2
-                while self.event_file(slug).exists():
-                    slug, n = f"{base}-{n}", n + 1
+                while self.event_file(slug).exists() or (self.home / "work" / slug).exists():
+                    slug, n = f"{base}-{n}", n + 1  # V2.3: photos kept from a deleted event never mix in
                 app = {"status": "draft", "created": int(time.time())}
             else:
                 old = self.event(slug)
@@ -435,6 +439,107 @@ class Studio:
         elif backend == "hub" and hub.studio_linked():
             self.ensure_gallery(slug)  # offline → the engine tries again every minute
         return self.summary(self.event(slug))
+
+    # V2.3: delete an event ----------------------------------------------------
+    def delete_event(self, slug: str, gallery: bool = False, files: bool = False, confirm: str = "") -> dict:
+        """Removes the event from the app. By default the client's Hub gallery (and the photos in it) stays
+        online and the photos stay on this Mac (work/<slug>). Optional, with the event name typed again:
+        gallery=True deletes the Hub gallery (the link stops working), files=True deletes the photos here.
+        A live or paused event has to be closed first."""
+        ev = self.event(slug)
+        status = self.status_of(ev)
+        if status in ("live", "paused"):
+            raise StudioError("Close this event first (Close event), then delete it.")
+        if (gallery or files) and confirm.strip().lower() != ev.name.strip().lower():
+            raise StudioError("Type the event name to confirm.")
+        out = {"slug": slug, "name": ev.name, "gallery_deleted": False, "files_deleted": False}
+        if gallery and ev.publish_backend == "hub" and secrets.has(hub.key_name(ev)):
+            try:
+                hub.delete_gallery(ev)  # first: if the Hub refuses, nothing else is deleted
+            except hub.HubError as exc:
+                raise StudioError(str(exc)) from exc
+            out["gallery_deleted"] = True
+        elif gallery and ev.publish_backend != "hub":
+            out["gallery_note"] = "Drive folder galleries are not deleted by the app: delete the folder in Drive."
+        with self.lock:
+            self.event_file(slug).unlink(missing_ok=True)
+            if self.settings().get("active") == slug:
+                self.save_settings(active="")
+            if out["gallery_deleted"]:
+                secrets.delete(hub.key_name(ev))
+            if files and ev.root.resolve().is_relative_to((self.home / "work").resolve()) and ev.root.is_dir():
+                shutil.rmtree(ev.root, ignore_errors=True)
+                out["files_deleted"] = True
+            for k in [k for k in self._held if k[0] == slug]:
+                self._held.pop(k, None)
+        return out
+
+    # V2.3: photos from another camera -------------------------------------------
+    def photo_folder(self, slug: str) -> Path:
+        """The folder the app watches for this event (Add photos → Show in Finder). Anything dropped here
+        goes through the same flow as the camera's FTP photos (Review → Look → gallery → hourly notice)."""
+        ev = self.event(slug)
+        if self.status_of(ev) == "closed":
+            raise StudioError("This event is closed: photos can't be added.")
+        ev.ensure_dirs()
+        return ev.incoming
+
+    def add_photo(self, slug: str, name: str, data: bytes) -> dict:
+        """One file from the Add photos box → the event's watched folder (copied whole, then picked up)."""
+        folder = self.photo_folder(slug)
+        name = Path(str(name or "")).name
+        ext = Path(name).suffix.lower()
+        if ext not in pipeline.PHOTO_EXT:
+            kind = "RAW" if ext in RAW_EXT else "HEIC" if ext in (".heic", ".heif") else (ext.upper().strip(".") or "that file")
+            raise StudioError(f"{name}: only JPEG photos. Export the {kind} as JPEG first.")
+        if not data[:3] == b"\xff\xd8\xff":
+            raise StudioError(f"{name}: that's not a JPEG photo.")
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).stem).strip("._") or "photo"
+        dst, n = folder / f"{stem}.jpg", 2
+        while dst.exists():
+            dst, n = folder / f"{stem}_{n}.jpg", n + 1
+        tmp = folder / f".{dst.name}.part"
+        tmp.write_bytes(data)
+        now = time.time() - 60  # ready at once: it's whole
+        os.utime(tmp, (now, now))
+        os.replace(tmp, dst)
+        return {"name": dst.name, "status": self.status_of(self.event(slug))}
+
+    def open_photo_folder(self, slug: str) -> dict:
+        folder = self.photo_folder(slug)
+        if platform.system() == "Darwin":
+            subprocess.run(["open", str(folder)], check=False)
+            return {"opened": True, "folder": str(folder)}
+        return {"opened": False, "folder": str(folder)}
+
+    def _settle_incoming(self, ev: Event) -> bool:
+        """Files dropped in Finder keep the camera's old date, so "settled" is judged by the size: a file
+        counts as new (date set to now) when first seen or while it still grows. True if any file waits."""
+        waiting = False
+        try:
+            files = [p for p in ev.incoming.rglob("*") if p.is_file() and not p.name.startswith(".")]
+        except OSError:
+            return False
+        now = time.time()
+        for p in files:
+            waiting = True
+            try:
+                size = p.stat().st_size
+            except OSError:
+                continue
+            key = str(p)
+            prev = self._seen.get(key)
+            if prev is None or prev[0] != size:
+                self._seen[key] = (size, now)
+                try:
+                    old = now - p.stat().st_mtime > 120  # an old camera date (Finder copy), not the FTP inbox
+                except OSError:
+                    continue
+                if prev is not None or old:
+                    os.utime(p, (now, now))
+        for key in [k for k in self._seen if not Path(k).exists()]:
+            self._seen.pop(key, None)
+        return waiting
 
     def ensure_gallery(self, slug: str) -> dict:
         """V2.1.1: the Hub creates the event's gallery; the app keeps its key (Keychain) and client link."""
@@ -550,14 +655,15 @@ class Studio:
         if src is None:
             return None
         size = min(max(size, 120), 1600)
-        thumb = self.event(slug).root / ".thumbs" / f"{size}_{name}"
+        thumb = self.event(slug).root / ".thumbs" / f"{size}c_{name}"  # V2.3 "c": keeps the color profile
         if not thumb.exists() or thumb.stat().st_mtime < _changed(src):
             thumb.parent.mkdir(parents=True, exist_ok=True)
             with Image.open(src) as im:
+                icc = im.info.get("icc_profile")
                 im = ImageOps.exif_transpose(im).convert("RGB")
-                im.thumbnail((size, size))
+                im.thumbnail((size, size), Image.LANCZOS)
                 tmp = thumb.with_name("." + thumb.name)
-                im.save(tmp, "JPEG", quality=82)
+                im.save(tmp, "JPEG", quality=86, **({"icc_profile": icc} if icc else {}))
                 os.replace(tmp, thumb)
         return thumb
 
@@ -721,7 +827,7 @@ class Studio:
         raise StudioError("Only photos waiting for review (or rejected) can be adjusted.")
 
     def _small_original(self, ev: Event, name: str) -> Path:
-        cache = ev.root / ".thumbs" / f"src{PREVIEW_EDGE}_{name}"
+        cache = ev.root / ".thumbs" / f"src{PREVIEW_EDGE}c_{name}"  # V2.3 "c": with the camera's color profile
         if not cache.exists():
             led = Ledger(ev.state_db)
             try:
@@ -730,10 +836,11 @@ class Studio:
                 led.close()
             cache.parent.mkdir(parents=True, exist_ok=True)
             with Image.open(orig) as im:
+                icc = im.info.get("icc_profile")
                 im = ImageOps.exif_transpose(im).convert("RGB")
                 im.thumbnail((PREVIEW_EDGE, PREVIEW_EDGE), Image.LANCZOS)
                 tmp = cache.with_name("." + cache.name)
-                im.save(tmp, "JPEG", quality=92)
+                im.save(tmp, "JPEG", quality=92, **({"icc_profile": icc} if icc else {}))  # V2.3: same colors
                 os.replace(tmp, cache)
         return cache
 
@@ -764,9 +871,12 @@ class Studio:
         ev = self.event(slug)
         self._editable(ev, name)
         with Image.open(self._small_original(ev, name)) as im:
+            icc = im.info.get("icc_profile")
             out = render(im, ev, values, long_edge=PREVIEW_EDGE)
         buf = io.BytesIO()
-        out.save(buf, "JPEG", quality=85)
+        # V2.3 faithful viewer: the same render as the export (adjustment → Look → size → signature),
+        # with the camera's color profile, so the screen shows what the client gets
+        out.save(buf, "JPEG", quality=88, **({"icc_profile": icc} if icc else {}))
         return buf.getvalue()
 
     def adjust_photo(self, slug: str, name: str, values: dict, preset: str = "") -> dict:
@@ -972,26 +1082,6 @@ class Studio:
         self.save_settings(email_test_ok_at=int(time.time()), email_test_to=str(r.get("to", "")))
         return self.setup()
 
-    # recap --------------------------------------------------------------
-    def start_recap(self, slug: str, music: str | None, bpm: float = 120.0, duration: float = 45.0) -> dict:
-        ev = self.event(slug)
-        track = self.asset_path(music, "music") if music else None
-        if self.recaps.get(slug, {}).get("state") == "running":
-            return self.recaps[slug]
-        out = ev.root / "recap" / f"{ev.slug}_recap.mp4"
-        job = self.recaps[slug] = {"state": "running", "started": time.time(), "file": str(out)}
-
-        def work():
-            try:
-                rep = recap.build(ev.video, out, track, ev.lut, ev.signature_portrait or ev.signature,
-                                  float(duration), float(bpm))
-                job.update(state="done", report=rep)
-            except Exception as exc:  # shown on screen; Levi decides what to do
-                job.update(state="error", error=str(exc))
-
-        threading.Thread(target=work, daemon=True).start()
-        return job
-
     # live engine ----------------------------------------------------------
     def route_inbox(self, ev: Event, settle: float = 10.0) -> int:
         """Camera files (FTP inbox, tether folder) → the live event's incoming/."""
@@ -1041,6 +1131,7 @@ class Studio:
             if ev is not None:
                 ev.ensure_dirs()
                 done["routed"] = self.route_inbox(ev, route_settle)
+                self._settle_incoming(ev)
                 led = Ledger(ev.state_db)
                 st = pipeline.Stats()
                 try:
@@ -1049,6 +1140,23 @@ class Studio:
                 finally:
                     led.close()
                 done["treated"] = st.treated
+            # V2.3: photos added by hand to another open event (draft / paused) get treated too
+            for f in (self.home / "events").glob("*.toml"):
+                if ev is not None and f.stem == ev.slug:
+                    continue
+                try:
+                    oe = load_event(f)
+                except (ConfigError, OSError, ValueError):
+                    continue
+                if self.status_of(oe) in ("draft", "paused") and oe.incoming.is_dir() and self._settle_incoming(oe):
+                    oe.ensure_dirs()
+                    led = Ledger(oe.state_db)
+                    st = pipeline.Stats()
+                    try:
+                        pipeline.ingest(oe, led, st, settle)
+                    finally:
+                        led.close()
+                    done["treated"] += st.treated
             # every event with something queued keeps uploading (also paused / closed ones)
             for e in self.events():
                 c = e.get("counters", {})
@@ -1115,5 +1223,5 @@ class Studio:
         return {"camera": cam, "online": self.net.online, "active": ev.slug if ev else "",
                 "active_name": ev.name if ev else "", "setup": self.setup(),
                 "inbox_waiting": sum(1 for p in self.inbox.rglob("*") if p.is_file() and not p.name.startswith(".")),
-                "settings": self.settings(), "recaps": self.recaps,
+                "settings": self.settings(),
                 "version": __version__, "home": str(self.home)}

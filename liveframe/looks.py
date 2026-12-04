@@ -1,6 +1,7 @@
 """Looks: named presets that bundle the photo treatment, so nobody has to touch folders.
 
 A Look = LUT (.cube) + horizontal signature + vertical signature + style + output size.
+V2.3: the LUT and the signature are optional. A Look with neither ("Original", built in) only resizes.
 Files live in <home>/assets (the app copies dropped files there); the list is <home>/looks.json.
 An event keeps a copy of its Look's settings when it is saved, so editing a Look later never
 changes photos of an event that already ran.
@@ -20,7 +21,7 @@ from .config import Event
 from .lut import apply_lut
 from .treat import apply_signature
 
-STYLES = {"frame": "Full frame", "logo": "Corner logo", "none": "No signature"}
+STYLES = {"none": "No signature", "frame": "Full frame", "logo": "Corner logo"}
 SIZES = (2048, 2560, 1600)
 
 # The studio's own Looks (files already in the Mac's assets folder, 30/11/2026).
@@ -32,6 +33,10 @@ BUILTIN = [
      "signature": "ECS_signature_test_horizontal.png", "signature_portrait": "ECS_signature_test_vertical.png",
      "style": "frame", "long_edge": 2048, "builtin": True},
 ]
+# V2.3: the photo as shot (no color change, no signature), only resized. Added once to existing Macs too.
+ORIGINAL = {"slug": "original", "name": "Original", "lut": "", "signature": "", "signature_portrait": "",
+            "style": "none", "long_edge": 2048, "builtin": True}
+BUILTIN.insert(0, ORIGINAL)
 
 
 class LookError(ValueError):
@@ -63,6 +68,20 @@ class Looks:
             if not neutral.exists():
                 write_identity_cube(neutral)
             self._write([dict(x) for x in BUILTIN])
+        self._add_original_once()
+
+    def _add_original_once(self) -> None:
+        """V2.3: Macs from before get the "Original" Look once (deleting it later is respected)."""
+        mark = self.home / ".looks_v23"
+        if mark.exists():
+            return
+        looks = self._read()
+        if not any(x.get("slug") == ORIGINAL["slug"] for x in looks):
+            self._write([dict(ORIGINAL)] + looks)
+        try:
+            mark.write_text("original look added\n")
+        except OSError:
+            pass
 
     # storage ---------------------------------------------------------------
     def _read(self) -> list[dict]:
@@ -89,14 +108,19 @@ class Looks:
             out.append("signature (PNG)")
         return out
 
+    @staticmethod
+    def labels(look: dict) -> dict:
+        style = look.get("style") or "frame"
+        return {"style_label": STYLES.get(style, ""),
+                "color_label": "No color change" if not look.get("lut") else Path(look["lut"]).stem}
+
     def all(self) -> list[dict]:
-        return [{**x, "style_label": STYLES.get(x.get("style"), ""), "missing": self.missing(x)}
-                for x in self._read()]
+        return [{**x, **self.labels(x), "missing": self.missing(x)} for x in self._read()]
 
     def get(self, slug: str) -> dict:
         for x in self._read():
             if x.get("slug") == slug:
-                return {**x, "missing": self.missing(x)}
+                return {**x, **self.labels(x), "missing": self.missing(x)}
         raise LookError("Choose a Look.")
 
     def clean(self, data: dict) -> dict:
@@ -113,13 +137,16 @@ class Looks:
         if not 256 <= long_edge <= 8000:
             raise LookError("Output size must be between 256 and 8000 px.")
         look = {"name": name[:60], "style": style, "long_edge": long_edge}
+        use_lut = data.get("use_lut", True) not in (False, "false", "0", 0, "off", "")
         for k, ext in (("lut", ".cube"), ("signature", ".png"), ("signature_portrait", ".png")):
             v = Path(str(data.get(k) or "")).name
+            if (k == "lut" and not use_lut) or (k != "lut" and style == "none"):
+                v = ""  # V2.3: "No color change" / "No signature" leave the photo as it is
             if v and (Path(v).suffix.lower() != ext or not (self.assets / v).is_file()):
                 raise LookError(f"File not found: {v}. Drop it on the Look again.")
             look[k] = v
         if style != "none" and not look["signature"]:
-            raise LookError("Add the horizontal signature PNG (or choose No signature).")
+            raise LookError("Add the horizontal signature PNG, or turn on “No signature”.")
         return look
 
     def save(self, data: dict, slug: str | None = None) -> dict:
