@@ -266,6 +266,41 @@ def selftest() -> int:
         assert got and 29 <= got <= 31, got
         print(f"recap ok ({got:.1f}s, {len(rep['segments'])} cuts)")
 
+        # V2.4 LiveTake: two 4K clips → preview → approved final 1080×1920, with the times on this Mac
+        import time as _t
+
+        from . import livetake
+        from .studio import Studio
+        lt_home = tmp / "lt-home"
+        st = Studio(lt_home)
+        st.save_event({"name": "Self test", "client": "ECS", "look": "original", "backend": "folder",
+                       "target": str(tmp / "lt-gallery")})
+        ev = st.event("self-test")
+        ev.video.mkdir(parents=True, exist_ok=True)
+        for i, pat in ((1, "testsrc2"), (2, "mandelbrot")):
+            subprocess.run([ff, "-y", "-loglevel", "error", "-f", "lavfi", "-i", f"{pat}=size=3840x2160:rate=30",
+                            "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                            str(ev.video / f"C000{i}.MP4")], check=True)
+        samples.write_track(lt_home / "assets" / "track.m4a", 40)
+        lt = livetake.LiveTake(st)
+        lt.save_setup("self-test", {"music": "track.m4a"})
+        livetake.SETTLE = 0.0
+        t0 = _t.time()
+        while _t.time() - t0 < 600:
+            lt.work_once("self-test")
+            info = lt.info("self-test")
+            if info["preview_current"] and info["preview"].get("status") in ("ready", "error"):
+                break
+            _t.sleep(0.2)
+        assert info["preview"].get("status") == "ready", info["preview"]
+        t_pv = _t.time() - t0
+        lt.approve("self-test", info["hash"])
+        res = lt.render_final("self-test")
+        lt.stop()
+        assert res["status"] == "done", res
+        print(f"livetake ok (2 clips 4K → preview {t_pv:.1f}s, final {res['seconds']:.1f}s for {res['duration']:.1f}s"
+              f" of video)")
+
         import tkinter  # the window needs Tcl/Tk (and its script library) inside the bundle
 
         print(f"tk ok (Tcl {tkinter.Tcl().eval('info patchlevel')})")
