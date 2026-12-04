@@ -541,6 +541,14 @@ async function loadPhotos(force) {
   paintGrid();
 }
 
+function thumbLoad(im, tries = 0) {
+  im.onerror = () => {
+    if (tries >= 3) { im.dataset.failed = '1'; return; }
+    setTimeout(() => { if (im.isConnected) thumbLoad(im, tries + 1); }, 600 * (tries + 1));
+  };
+  delete im.dataset.failed;
+  im.src = im.dataset.src + (tries ? `&r=${tries}` : '');
+}
 function paintGrid() {
   const g = $('#grid'); if (!g) return;
   $('#approve-all').style.display = S.folder === 'review' && S.photos.length ? '' : 'none';
@@ -550,7 +558,15 @@ function paintGrid() {
     return;
   }
   const acts = S.folder === 'review' ? `<button class="a" title="Approve (A)">✓</button><button class="r" title="Reject (R)">✕</button>` : S.folder === 'rejected' ? `<button class="a" title="Approve after all (A)">✓</button>` : '';
-  g.innerHTML = `<div class="grid-photos">${S.photos.map((p, i) => `<div class="ph ${i === S.sel ? 'sel' : ''}" data-i="${i}"><img loading="lazy" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=360&v=${p.v || 0}" alt=""><div class="acts">${acts}</div></div>`).join('')}</div>`;
+  // V2.3.1: thumbnails already on screen (or still loading) are kept when the grid repaints, so a new photo
+  // or a tab switch never restarts them; one that fails is asked again (it never stays a black box)
+  const had = new Map([...g.querySelectorAll('.ph img')].map((im) => [im.dataset.src, im]));
+  g.innerHTML = `<div class="grid-photos">${S.photos.map((p, i) => `<div class="ph ${i === S.sel ? 'sel' : ''}" data-i="${i}"><img loading="lazy" decoding="async" data-src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=360&v=${p.v || 0}" alt=""><div class="acts">${acts}</div></div>`).join('')}</div>`;
+  g.querySelectorAll('.ph img').forEach((im) => {
+    const old = had.get(im.dataset.src);
+    if (old && !old.dataset.failed) { im.replaceWith(old); return; }
+    thumbLoad(im);
+  });
   g.querySelectorAll('.ph').forEach((el) => {
     const i = +el.dataset.i;
     el.onclick = (e) => {
@@ -800,7 +816,7 @@ function commitAdjust(opts = {}) {
       if (!opts.noUndo) U.push({ type: 'adjust', name, prev, preset: prevPreset });
       if (Q.name === name) { Q.saved = { ...r.adjust }; Q.savedPreset = preset; paintSliders(); }
       const ph = S.photos.find((x) => x.name === name);
-      if (ph) { ph.v = r.v; const t = document.querySelector(`.ph[data-i="${S.photos.indexOf(ph)}"] img`); if (t) t.src = `/thumb/${S.slug}/${encodeURIComponent(name)}?s=360&v=${r.v}`; }
+      if (ph) { ph.v = r.v; const t = document.querySelector(`.ph[data-i="${S.photos.indexOf(ph)}"] img`); if (t) { t.dataset.src = `/thumb/${S.slug}/${encodeURIComponent(name)}?s=360&v=${r.v}`; thumbLoad(t); } }
     } catch (e) { toast(e.message, 5000); if (Q.name === name) paintSliders(); }
   };
   Q.pending = (Q.pending || Promise.resolve()).then(run);
