@@ -11,16 +11,18 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import re
 import threading
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import __version__
 from .adjust import SLIDERS, AdjustError
 from .config import ConfigError
+from .livetake import LiveTake, LiveTakeError
 from .ftpserver import FTP_USER, CameraFTP, ftp_password
 from .looks import LookError
 from .studio import Studio, StudioError
@@ -34,6 +36,10 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 
 
 def make_handler(studio: Studio, ftp: CameraFTP | None = None):
+    lt = getattr(studio, "livetake", None)
+    if lt is None:  # V2.4: LiveTake (short video) lives next to the photo engine
+        lt = studio.livetake = LiveTake(studio)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "LiveFrame"
 
@@ -65,6 +71,27 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
             data = path.read_bytes()
             self._send(200, data, ctype or mimetypes.guess_type(path.name)[0] or "application/octet-stream",
                        {"cache-control": "private, max-age=300"} if cache else None)
+
+        def _video(self, path: Path):
+            """An mp4 with byte ranges (Safari's video player asks for them)."""
+            size = path.stat().st_size
+            rng = re.match(r"bytes=(\d*)-(\d*)$", self.headers.get("range") or "")
+            start, end = 0, size - 1
+            if rng and (rng.group(1) or rng.group(2)):
+                if rng.group(1):
+                    start = int(rng.group(1))
+                    end = min(int(rng.group(2)), size - 1) if rng.group(2) else size - 1
+                else:
+                    start = max(0, size - int(rng.group(2)))
+                if start > end or start >= size:
+                    return self._send(416, b"", "video/mp4", {"content-range": f"bytes */{size}"})
+            with open(path, "rb") as fh:
+                fh.seek(start)
+                data = fh.read(end - start + 1)
+            extra = {"accept-ranges": "bytes"}
+            if rng:
+                extra["content-range"] = f"bytes {start}-{end}/{size}"
+            return self._send(206 if rng else 200, data, "video/mp4", extra)
 
         def _body(self) -> dict:
             n = int(self.headers.get("content-length") or 0)
@@ -138,11 +165,19 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 3 and parts[0] == "before":
                     p = studio.before_photo(parts[1], parts[2])  # V2.2.3 Before / After: camera original, no Look
                     return self._file(p, "image/jpeg", cache=True) if p else self._json({"error": "not found"}, 404)
+                if len(parts) == 4 and parts[:2] == ["api", "events"] and parts[3] == "livetake":
+                    return self._json(lt.info(parts[2]))  # V2.4 LiveTake
+                if len(parts) == 3 and parts[0] == "livetake" and parts[2] in ("preview.mp4", "final.mp4"):
+                    v = lt.video(parts[1], parts[2][:-4])
+                    return self._video(v) if v else self._json({"error": "not found"}, 404)
+                if len(parts) == 3 and parts[0] == "livetake-thumb":
+                    t = lt.thumb(parts[1], unquote(parts[2]), float(q.get("t", 0) or 0), q.get("crop", "center"))
+                    return self._file(t, "image/jpeg", cache=True) if t else self._json({"error": "not found"}, 404)
                 if len(parts) == 3 and parts[0] == "photo":
                     p = studio.find_photo(parts[1], parts[2])
                     return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)
                 return self._json({"error": "not found"}, 404)
-            except (StudioError, ConfigError, LookError, AdjustError) as exc:
+            except (StudioError, ConfigError, LookError, AdjustError, LiveTakeError, ValueError) as exc:
                 return self._json({"error": str(exc)}, 400)
 
         do_HEAD = do_GET
@@ -175,6 +210,16 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     return self._asset_upload()
                 if len(parts) == 4 and parts[:2] == ["api", "events"] and parts[3] == "add-photo":
                     return self._photo_upload(parts[2])  # V2.3: photos from another camera
+                if len(parts) == 5 and parts[:2] == ["api", "events"] and parts[3:] == ["livetake", "add-clip"]:
+                    n = int(self.headers.get("content-length") or 0)  # V2.4: streamed to disk, clips are big
+                    return self._json(lt.add_clip(parts[2], unquote(self.headers.get("x-file-name", "")),
+                                                  self.rfile, n), 201)
+                if parts == ["api", "livetake", "music"]:
+                    n = int(self.headers.get("content-length") or 0)
+                    if not n or n > 60 * 1024 * 1024:
+                        raise StudioError("Track empty or over 60 MB.")
+                    return self._json({"name": lt.add_music(unquote(self.headers.get("x-file-name", "")),
+                                                            self.rfile.read(n))}, 201)
                 body = self._body()
                 if parts == ["api", "looks"]:
                     return self._json(studio.looks.save(body), 201)
@@ -205,6 +250,18 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if parts == ["api", "settings"]:
                     s = studio.save_settings(**{k: body[k] for k in ("hub_url", "tether_folder") if k in body})
                     return self._json(s)
+                if len(parts) == 5 and parts[:2] == ["api", "events"] and parts[3] == "livetake":
+                    slug, action = parts[2], parts[4]
+                    if action == "setup":
+                        return self._json(lt.save_setup(slug, body))
+                    if action == "edit":
+                        return self._json(lt.edit(slug, body))
+                    if action == "approve":
+                        return self._json(lt.approve(slug, str(body.get("hash", ""))))
+                    if action == "retry":
+                        return self._json(lt.retry(slug))
+                    if action == "open-folder":
+                        return self._json(lt.open_folder(slug, str(body.get("which", "clips"))))
                 if len(parts) == 4 and parts[:2] == ["api", "events"]:
                     slug, action = parts[2], parts[3]
                     if action == "edit":
@@ -296,6 +353,8 @@ class Server:
 
     def stop(self) -> None:
         self.studio.stop()
+        if getattr(self.studio, "livetake", None):
+            self.studio.livetake.stop()
         if self.ftp:
             self.ftp.stop()
         self.httpd.shutdown()
