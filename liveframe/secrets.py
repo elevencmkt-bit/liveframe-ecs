@@ -58,5 +58,22 @@ def set(name: str, value: str) -> None:  # noqa: A001 - mirrors get()
     os.replace(tmp, f)
 
 
+def delete(name: str) -> None:
+    """V2.3: forget a key (an event deleted from the app)."""
+    if _keychain():
+        subprocess.run(["security", "delete-generic-password", "-s", SERVICE, "-a", name],
+                       check=False, capture_output=True)
+        return
+    data = _read_file()
+    if data.pop(name, None) is None:
+        return
+    f = _file()
+    tmp = f.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(data, fh)
+    os.replace(tmp, f)
+
+
 def has(name: str) -> bool:
     return bool(get(name))

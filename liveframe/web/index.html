@@ -130,6 +130,47 @@
   .cover.none b { font-size: 17px; letter-spacing: .06em; text-transform: uppercase; overflow-wrap: anywhere; } .cover.none span { font-size: 12px; color: var(--muted); }
   .shuffle { position: absolute; top: 8px; right: 8px; background: rgba(11, 13, 16, .65); border: 1px solid rgba(255, 255, 255, .16); color: var(--ink); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; cursor: pointer; opacity: 0; transition: opacity .15s; }
   .event:hover .shuffle, .shuffle:focus-visible { opacity: 1; } .shuffle:hover { border-color: var(--yellow); }
+  /* V2.3: in-app boxes instead of the browser's "127.0.0.1 says" */
+  dialog.ask { width: min(460px, 92vw); padding: 22px 22px 18px; }
+  dialog.ask h2 { font-size: 17px; margin: 0 0 8px; }
+  dialog.ask p { margin: 0 0 6px; color: var(--soft); }
+  dialog.ask .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+  .danger { background: #2a0d14; border: 1px solid #881337; color: #fecdd3; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 13px; }
+  .checks { display: grid; gap: 8px; margin-top: 12px; } .checks label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; color: var(--soft); }
+  .checks input { margin-top: 3px; accent-color: var(--red); }
+  /* V2.3: "…" menu on the event cards */
+  .more { position: absolute; top: 8px; right: 8px; z-index: 2; background: rgba(11, 13, 16, .65); border: 1px solid rgba(255, 255, 255, .16); color: var(--ink); border-radius: 999px; width: 30px; height: 26px; cursor: pointer; line-height: 1; }
+  .more:hover { border-color: var(--yellow); }
+  .menu { position: absolute; top: 38px; right: 8px; z-index: 3; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 4px; min-width: 170px; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 7px 10px; border-radius: 7px; cursor: pointer; }
+  .menu button:hover { background: var(--panel); } .menu button.del { color: var(--red); }
+  .event { position: relative; } .event .shuffle { right: 46px; }
+  /* V2.3 Looks: Color and Signature as clear choices */
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg button { background: var(--bg); border: 0; padding: 7px 12px; cursor: pointer; color: var(--soft); }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--yellow); color: #111; font-weight: 600; }
+  .drop.off { display: none; }
+  /* V2.3 treatment panel: Light / Color groups, bipolar sliders, histogram */
+  .grp { font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 6px 0 2px; display: flex; align-items: center; gap: 8px; }
+  .grp::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+  .sl { grid-template-columns: 84px minmax(0, 1fr) 58px; }
+  .sl > span { cursor: default; user-select: none; }
+  .sl input[type=range] { -webkit-appearance: none; appearance: none; height: 18px; background: transparent; }
+  .sl input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: var(--trk, linear-gradient(90deg, var(--line), var(--line))); }
+  .sl input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: var(--trk, var(--line)); }
+  .sl input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 13px; height: 13px; border-radius: 50%; background: var(--ink); margin-top: -4.5px; border: 0; box-shadow: 0 0 0 2px var(--bg); }
+  .sl input[type=range]::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--ink); border: 0; }
+  .sl input.num { width: 100%; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 4px; text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .sl input.num:hover, .sl input.num:focus { border-color: var(--line); outline: none; color: var(--ink); }
+  #hist { width: 100%; height: 64px; display: block; background: #07090b; border: 1px solid var(--line); border-radius: 8px; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .status b { font-weight: 600; } .status .st-review { color: var(--amber); } .status .st-rejected { color: var(--red); } .status .st-sent { color: var(--green); }
+  .dec .btn.cur { box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+  .help { position: relative; } .help .pop { position: absolute; right: 0; bottom: 34px; width: 280px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; z-index: 4; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
+  .help .pop div { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 2px 0; color: var(--soft); }
+  .dropzone { border: 1.5px dashed #3a404a; border-radius: 12px; padding: 26px 14px; text-align: center; color: var(--soft); }
+  .dropzone.over { border-color: var(--yellow); background: #1d1a0c; }
   @media (max-width: 1000px) { details.adv .grid { grid-template-columns: 1fr; } .drops, .pv { grid-template-columns: 1fr 1fr; } #preview { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; } .side { border-left: 0; border-top: 1px solid var(--line); max-height: 45vh; } .live-top .stats { min-width: 0; } form.grid { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -146,6 +187,7 @@
 <main id="view"></main>
 <dialog id="dlg"></dialog>
 <dialog id="rv" class="review"><div id="preview"></div></dialog>
+<dialog id="cf" class="ask"></dialog>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -158,6 +200,19 @@ const api = async (path, body) => {
   return j;
 };
 const toast = (t, ms = 2600) => { const el = $('#toast'); const host = $('#rv').open ? $('#rv') : document.body; if (el.parentNode !== host) host.appendChild(el); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => (el.style.display = 'none'), ms); };
+// V2.3: every confirmation is an in-app box (dark, yellow main button, a verb on it), never the browser's.
+// ask({title, body, ok, danger}) → Promise<boolean>. body is HTML (escape what comes from outside).
+function ask({ title, body = '', ok = 'OK', cancel = 'Cancel', danger = false }) {
+  return new Promise((resolve) => {
+    const d = $('#cf');
+    d.innerHTML = `<h2>${esc(title)}</h2>${body ? `<div>${body}</div>` : ''}<div class="acts">${cancel ? `<button type="button" class="btn" data-a="0">${esc(cancel)}</button>` : ''}<button type="button" class="btn ${danger ? 'red' : 'primary'}" data-a="1">${esc(ok)}</button></div>`;
+    let done = false; const end = (v) => { if (done) return; done = true; if (d.open) d.close(); resolve(v); };
+    d.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => end(b.dataset.a === '1')));
+    d.oncancel = (e) => { e.preventDefault(); end(false); };
+    d.onclick = (e) => { if (e.target === d) end(false); };
+    d.showModal(); d.querySelector('[data-a="1"]').focus();
+  });
+}
 const ago = (t) => { if (!t) return 'never'; const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
 
 let S = { route: 'events', slug: null, folder: 'review', photos: [], sel: 0, state: null, ev: null, data: null };
@@ -203,14 +258,105 @@ async function renderEvents() {
     ${setupDone(su) ? '' : `<div class="banner">First time here? <a href="#/setup">Finish the setup</a> (camera, Look, gallery, notices) — 4 short steps.</div>`}
     ${d.events.length ? `<div class="events">${d.events.map((e) => `
       <div class="card event" data-slug="${esc(e.slug)}">
+        <button class="more" data-more="${esc(e.slug)}" title="More">…</button>
         ${coverHtml(e)}
         <div class="row"><b>${esc(e.name)}</b><span class="chip ${esc(e.status)}" style="margin-left:auto">${esc(e.status)}</span></div>
         <div class="muted small">${esc(e.client || '—')}${e.look_name ? ' · ' + (e.look_removed ? '<span title="' + esc(e.look_name) + '">Look removed</span>' : esc(e.look_name)) : ''} · ${e.backend === 'hub' ? 'Hub gallery' : 'Drive folder'}${e.created ? ' · ' + new Date(e.created * 1000).toLocaleDateString() : ''}</div>
         ${e.error ? `<div class="err small">${esc(e.error)}</div>` : `<div class="stats">${stat('Review', e.counters.review)}${stat('Queue', e.counters.queue)}${stat('Sent', e.counters.sent)}${stat('Rejected', e.counters.rejected)}</div>`}
       </div>`).join('')}</div>` : `<div class="empty" style="margin-top:16px">No events yet. Create one, connect the camera and press play.</div>`}`;
   $('#new').onclick = () => eventForm();
-  document.querySelectorAll('.event').forEach((el) => (el.onclick = () => go('event', el.dataset.slug)));
+  document.querySelectorAll('.event').forEach((el) => (el.onclick = (ev) => { if (ev.target.closest('.menu')) return; go('event', el.dataset.slug); }));
+  document.querySelectorAll('[data-more]').forEach((b) => (b.onclick = (ev) => {
+    ev.stopPropagation();
+    const card = b.closest('.event'), open = card.querySelector('.menu');
+    document.querySelectorAll('.event .menu').forEach((m) => m.remove());
+    if (open) return;
+    const e = d.events.find((x) => x.slug === b.dataset.more); if (!e) return;
+    const m = document.createElement('div'); m.className = 'menu';
+    m.innerHTML = `<button data-m="open">Open</button>${e.status !== 'closed' && e.status !== 'error' ? '<button data-m="add">Add photos</button>' : ''}<button data-m="del" class="del">Delete…</button>`;
+    m.onclick = (x) => { x.stopPropagation(); const a = x.target.dataset.m; m.remove(); if (a === 'open') go('event', e.slug); if (a === 'add') addPhotosDialog(e); if (a === 'del') deleteEvent(e); };
+    card.appendChild(m);
+  }));
   wireShuffle();
+}
+document.addEventListener('click', () => document.querySelectorAll('.event .menu').forEach((m) => m.remove()));
+
+// ── delete an event (V2.3) ─────────────────────────────────────
+// Default: only from the app (the client's gallery and the photos stay). Two options, off by default:
+// delete the Hub gallery (the link stops working) and the photos on this Mac — then the name must be typed.
+async function deleteEvent(e) {
+  if (e.status === 'live' || e.status === 'paused') {
+    await ask({ title: 'Close the event first', body: `<p>“${esc(e.name)}” is ${esc(e.status)}. Close it (Close event on its screen), then delete it.</p>`, ok: 'OK', cancel: '' });
+    return;
+  }
+  const d = $('#cf');
+  const hubGal = e.backend === 'hub';
+  d.innerHTML = `<h2>Delete “${esc(e.name)}”?</h2>
+    <p>It’s removed from the app. ${hubGal ? 'The client gallery stays online' : 'The Drive folder stays'} and the photos stay on this Mac, unless you check below.</p>
+    <div class="checks">
+      ${hubGal ? '<label><input type="checkbox" id="dx-gal"> Also delete the client gallery (the link stops working)</label>' : ''}
+      <label><input type="checkbox" id="dx-files"> Also delete the photos on this Mac</label>
+    </div>
+    <div id="dx-warn" hidden><div class="danger">This can’t be undone. <span id="dx-what"></span> Type the event name to confirm.</div>
+      <input type="text" id="dx-name" placeholder="${esc(e.name)}" autocomplete="off" style="margin-top:8px"></div>
+    <p class="err small" id="dx-err" style="margin-top:8px"></p>
+    <div class="acts"><button type="button" class="btn" id="dx-no">Cancel</button><button type="button" class="btn red" id="dx-go">Remove from the app</button></div>`;
+  const gal = $('#dx-gal', d), files = $('#dx-files', d), go_ = $('#dx-go', d), name = $('#dx-name', d);
+  const sync = () => {
+    const hard = !!(gal?.checked || files.checked);
+    $('#dx-warn', d).hidden = !hard;
+    $('#dx-what', d).textContent = [gal?.checked ? 'The client’s gallery link stops working.' : '', files.checked ? 'The photos are deleted from this Mac.' : ''].filter(Boolean).join(' ');
+    go_.textContent = hard ? 'Delete for good' : 'Remove from the app';
+    go_.disabled = hard && name.value.trim().toLowerCase() !== e.name.trim().toLowerCase();
+  };
+  [gal, files].forEach((x) => x && (x.onchange = sync)); name.oninput = sync; sync();
+  $('#dx-no', d).onclick = () => d.close();
+  d.oncancel = null; d.onclick = (x) => { if (x.target === d) d.close(); };
+  go_.onclick = async () => {
+    go_.disabled = true; $('#dx-err', d).textContent = '';
+    try {
+      const r = await api(`/api/events/${e.slug}/delete`, { gallery: !!gal?.checked, files: files.checked, confirm: name.value });
+      d.close(); S.data = null;
+      toast(`“${r.name}” deleted ✓` + (r.gallery_deleted ? ' · gallery deleted' : '') + (r.files_deleted ? ' · photos deleted' : '') + (r.gallery_note ? ' · ' + r.gallery_note : ''), 4500);
+      go('events');
+    } catch (er) { $('#dx-err', d).textContent = er.message; sync(); }
+  };
+  d.showModal();
+}
+
+// ── add photos from another camera (V2.3) ──────────────────────
+// Files go to the folder the app watches for this event; from there they follow the camera's flow
+// (To review → Look and adjustments → gallery → hourly notice).
+function addPhotosDialog(e) {
+  const d = $('#cf');
+  d.innerHTML = `<h2>Add photos · ${esc(e.name)}</h2>
+    <p>Photos from another camera or a card. They show up in <b>To review</b> like the camera’s, get the Look, and once approved go to the gallery.</p>
+    <div class="dropzone" id="ap-drop" style="margin-top:12px">Drag JPEG photos here<br><button type="button" class="btn" id="ap-pick" style="margin-top:10px">Choose photos…</button><input type="file" id="ap-file" accept=".jpg,.jpeg,image/jpeg" multiple hidden></div>
+    <p class="small" id="ap-state" style="margin-top:10px"></p>
+    <p class="small muted">JPEG only (HEIC or RAW: export as JPEG first). The same photo twice is ignored.${e.status === 'draft' ? ' This event is not live yet: the photos are treated now and wait in To review.' : ''}</p>
+    <div class="acts"><button type="button" class="btn" id="ap-finder">Show folder in Finder</button><button type="button" class="btn primary" id="ap-done">Done</button></div>`;
+  const st = $('#ap-state', d), drop = $('#ap-drop', d), input = $('#ap-file', d);
+  const send = async (list) => {
+    const files = [...list]; let ok = 0; const errs = [];
+    for (const [i, f] of files.entries()) {
+      st.innerHTML = `<span class="muted">Copying ${i + 1} of ${files.length}…</span>`;
+      try {
+        const r = await fetch(`/api/events/${e.slug}/add-photo`, { method: 'POST', headers: { 'x-liveframe': '1', 'x-file-name': encodeURIComponent(f.name) }, body: f });
+        const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || `Error ${r.status}`); ok++;
+      } catch (er) { errs.push(er.message); }
+    }
+    st.innerHTML = (ok ? `<span class="ok">✓ ${ok} photo${ok > 1 ? 's' : ''} added. They appear in To review in a few seconds.</span>` : '') + errs.map((x) => `<div class="err">${esc(x)}</div>`).join('');
+    if (S.route === 'event') loadPhotos(true);
+  };
+  $('#ap-pick', d).onclick = () => input.click();
+  input.onchange = () => input.files.length && send(input.files);
+  drop.ondragover = (x) => { x.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (x) => { x.preventDefault(); drop.classList.remove('over'); if (x.dataTransfer.files.length) send(x.dataTransfer.files); };
+  $('#ap-finder', d).onclick = async () => { const r = await act(`/api/events/${e.slug}/open-folder`, {}); if (r && !r.opened) st.innerHTML = `<span class="soft">Folder: <code>${esc(r.folder)}</code></span>`; };
+  $('#ap-done', d).onclick = () => d.close();
+  d.oncancel = null; d.onclick = (x) => { if (x.target === d) d.close(); };
+  d.showModal();
 }
 // Card cover (V2.2.1): 3–4 approved / sent photos drawn once and kept on the Mac; Shuffle draws again.
 function coverHtml(e) {
@@ -293,12 +439,12 @@ async function eventForm(ev) {
 async function renderEvent() {
   let ev;
   try { ev = S.ev = await api(`/api/events/${S.slug}`); } catch (e) { $('#view').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-  const music = (S.data || (S.data = await api('/api/events'))).assets.music;
   $('#view').innerHTML = `
     <div class="row"><a href="#" id="back" class="muted">← Events</a></div>
     <div class="row" style="margin-top:6px"><h1>${esc(ev.name)}</h1><span class="chip ${esc(ev.status)}" id="chip">${esc(ev.status)}</span>
       <span class="muted">${esc(ev.client || '')}</span>
       <div class="row" style="margin-left:auto">
+        <button class="btn" id="addph" title="Photos from another camera">Add photos</button>
         <button class="btn" id="edit">Edit</button>
         <button class="btn primary" id="play"></button>
         <button class="btn" id="close">Close event</button>
@@ -312,7 +458,6 @@ async function renderEvent() {
         <div class="row">
           <button class="btn" id="start-msg">Send gallery link</button>
           <button class="btn" id="notify">Send update now</button>
-          <button class="btn" id="recap-btn">Build recap</button>
         </div>
         <div id="qinfo" class="small muted" style="margin-top:8px"></div>
         <details style="margin-top:8px"><summary class="small soft" style="cursor:pointer">Messages sent (SMS and email)</summary><div id="smslog" style="margin-top:6px"></div></details>
@@ -328,11 +473,11 @@ async function renderEvent() {
   $('#edit').onclick = () => eventForm(S.ev);
   document.querySelectorAll('.addmob').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); eventForm(S.ev); }));
   $('#play').onclick = async () => { const a = S.ev.status === 'live' ? 'pause' : 'play'; await act(`/api/events/${S.slug}/${a}`, {}); refreshEvent(); };
-  $('#close').onclick = async () => { if (!confirm('Close this event? The camera stops feeding it. Anything in the queue still goes to the gallery.')) return; await act(`/api/events/${S.slug}/close`, {}); refreshEvent(); };
+  $('#close').onclick = async () => { if (!await ask({ title: 'Close this event?', body: '<p>The camera stops feeding it. Anything in the queue still goes to the gallery.</p>', ok: 'Close event' })) return; await act(`/api/events/${S.slug}/close`, {}); refreshEvent(); };
+  $('#addph').onclick = () => addPhotosDialog(S.ev);
   $('#start-msg').onclick = () => sendMsg('start');
   $('#notify').onclick = () => sendMsg('update');
-  $('#recap-btn').onclick = () => recapDialog(music);
-  $('#approve-all').onclick = async () => { const names = S.photos.map((p) => p.name); if (!names.length || !confirm(`Approve all ${names.length} photos?`)) return; await decide(names, 'approve'); };
+  $('#approve-all').onclick = async () => { const names = S.photos.map((p) => p.name); if (!names.length || !await ask({ title: `Approve all ${names.length} photos?`, body: '<p>They go to the client gallery.</p>', ok: 'Approve all' })) return; await decide(names, 'approve'); };
   document.querySelectorAll('.tabs [data-f]').forEach((b) => (b.onclick = () => { S.folder = b.dataset.f; S.sel = 0; renderEvent(); }));
   paintEvent(); loadPhotos(true); loadSms();
   loadAdjust().then(paintPresets).catch(() => {});
@@ -358,7 +503,8 @@ function paintEvent() {
   $('#chip').textContent = ev.status; $('#chip').className = `chip ${ev.status}`;
   const p = $('#play'); p.textContent = ev.status === 'live' ? '❚❚ Pause' : '▶ Play'; p.disabled = ev.status === 'closed';
   $('#close').disabled = ev.status === 'closed';
-  $('#stats').innerHTML = stat('To review', c.review, c.review > 0) + stat('Queue', c.queue) + stat('Sent', c.sent) + stat('Rejected', c.rejected) + stat('Videos', c.videos);
+  $('#addph').style.display = ev.status === 'closed' ? 'none' : '';
+  $('#stats').innerHTML = stat('To review', c.review, c.review > 0) + stat('Queue', c.queue) + stat('Sent', c.sent) + stat('Rejected', c.rejected);
   $('#glink').innerHTML = ev.gallery_link ? `<a href="${esc(ev.gallery_link)}" target="_blank">${esc(ev.gallery_link)}</a>` : `<span class="muted">${ev.backend === 'hub' ? 'Creating the gallery in the Hub…' : 'No gallery link yet (Edit → Advanced).'}</span> <a href="#" id="gcheck">Check now</a>`;
   $('#gcheck')?.addEventListener('click', async (e) => { e.preventDefault(); const r = await act(`/api/events/${S.slug}/gallery`, {}); if (r?.error) toast(r.error, 5000); refreshEvent(); });
   const online = S.state?.online;
@@ -451,7 +597,11 @@ function toggleZoom(e) {
   z.dataset.src = src; z.src = src;
 }
 
-const keysHelp = () => `<div class="keys"><kbd>←</kbd> <kbd>→</kbd> move · ${S.folder !== 'sent' ? '<kbd>A</kbd> approve · ' : ''}${S.folder === 'review' ? '<kbd>R</kbd> reject · ' : ''}<kbd>F</kbd> 100% · <kbd>B</kbd> before/after (hold) · ${S.folder !== 'sent' ? '<kbd>E</kbd> adjust · <kbd>1</kbd>–<kbd>9</kbd> preset · <kbd>Z</kbd> undo · ' : ''}<kbd>Esc</kbd> close</div>`;
+// V2.3: the shortcuts live in a small "?" instead of a text block
+const KEYS = () => [['← →', 'previous / next'], ...(S.folder !== 'sent' ? [['A', 'approve']] : []), ...(S.folder === 'review' ? [['X or R', 'reject']] : []),
+  ['F', '100% (focus check)'], ['B', 'before / after (hold)'], ...(S.folder !== 'sent' ? [['E', 'show / hide sliders'], ['1 – 9', 'preset'], ['C · V', 'copy · paste settings'], ['Z', 'undo']] : []),
+  ['double-click', 'a slider or its name: back to 0'], ['Esc', 'close']];
+const keysHelp = () => `<span class="help"><button type="button" class="btn small" id="kh" title="Keyboard shortcuts">?</button><div class="pop" id="khp" hidden>${KEYS().map(([k, t]) => `<div><kbd>${esc(k)}</kbd><span>${esc(t)}</span></div>`).join('')}</div></span>`;
 // ── Before / After (V2.2.3): the camera original without adjustment and without the Look, only to look at.
 // The button pins it; holding B peeks while the key is down. Changing photo goes back to the treated one.
 const BA = { pinned: false, hold: false };
@@ -475,8 +625,12 @@ const editableFolder = () => S.folder === 'review' || S.folder === 'rejected';
 // open photo only; nothing carries over to the next one.
 // Order on the Mac: adjustment → Look (LUT) → signature → size. The preview is small and not saved;
 // the photo itself is treated again from the camera original half a second after the last change.
-const SL = [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['temperature', 'Temperature'], ['saturation', 'Saturation']];
-const Q = { name: null, adj: null, saved: null, preset: '', open: false, timer: null, pending: null, pvTimer: null, sliders: null, presets: [] };
+// V2.3: two groups like Lightroom's Develop panel (simplified)
+const GROUPS = [['Light', [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['whites', 'Whites'], ['blacks', 'Blacks']]],
+  ['Color', [['temperature', 'Temperature'], ['tint', 'Tint'], ['vibrance', 'Vibrance'], ['saturation', 'Saturation']]]];
+const SL = GROUPS.flatMap(([, g]) => g);
+const TRACK = { temperature: 'linear-gradient(90deg, #3b82f6, #9ca3af 50%, #facc15)', tint: 'linear-gradient(90deg, #22c55e, #9ca3af 50%, #d946ef)' };
+const Q = { name: null, adj: null, saved: null, preset: '', open: true, timer: null, pending: null, pvTimer: null, sliders: null, presets: [], clip: null };
 const U = [];  // undo stack: {type: 'decide', names, decision} | {type: 'adjust', name, prev, preset}
 const zeroAdj = () => Object.fromEntries(SL.map(([k]) => [k, 0]));
 const sameAdj = (a, b) => a && b && SL.every(([k]) => +a[k] === +b[k]);
@@ -489,6 +643,13 @@ const toVal = (k, pos) => { const v = Math.sign(pos) * smax(k) * Math.pow(Math.m
 const toPos = (k, v) => Math.sign(+v) * Math.round(100 * Math.pow(Math.min(1, Math.abs(+v) / smax(k)), 1 / SLIDER_CURVE)) || 0;
 const sgn = (n) => `${n > 0 ? '+' : ''}${n}`;
 const fmtAdj = (k, v) => k === 'exposure' ? `${sgn(+(+v).toFixed(2))} EV` : sgn(toPos(k, v));
+const fmtNum = (k, v) => k === 'exposure' ? sgn(+(+v).toFixed(2)) : sgn(toPos(k, v));
+// bipolar sliders fill from the center (0 in the middle); Temperature and Tint show their colors
+function paintTrack(r) {
+  const k = r.dataset.k; if (TRACK[k]) { r.style.setProperty('--trk', TRACK[k]); return; }
+  const pct = (+r.value + 100) / 2, lo = Math.min(50, pct), hi = Math.max(50, pct);
+  r.style.setProperty('--trk', `linear-gradient(90deg, var(--line) 0 ${lo}%, var(--yellow) ${lo}% ${hi}%, var(--line) ${hi}% 100%)`);
+}
 async function loadAdjust() { const d = await api('/api/adjust'); Q.sliders = d.sliders; Q.presets = d.presets; }
 // the preset applied to the open photo (its name is kept with the photo and the sliders still match it)
 const onPhoto = (p) => !!Q.name && !!Q.adj && Q.preset === p.name && sameAdj(Q.adj, { ...zeroAdj(), ...p.adjust });
@@ -503,7 +664,7 @@ const presetList = () => Q.presets.length ? Q.presets.map((p) => `<div class="ro
 function wireChips() {
   document.querySelectorAll('#q-chips [data-pid]').forEach((b) => (b.onclick = () => usePreset(Q.presets.find((p) => p.id === b.dataset.pid))));
   document.querySelectorAll('#q-plist [data-del]').forEach((b) => (b.onclick = async () => {
-    const p = Q.presets.find((x) => x.id === b.dataset.del); if (!p || !confirm(`Delete the preset “${p.name}”?`)) return;
+    const p = Q.presets.find((x) => x.id === b.dataset.del); if (!p || !await ask({ title: 'Delete this preset?', body: `<p>“${esc(p.name)}” (key ${p.key}). Photos already adjusted with it keep their adjustment.</p>`, ok: 'Delete', danger: true })) return;
     const d = await act(`/api/adjust/presets/${p.id}/delete`, {}); if (d) { Q.presets = d.presets; paintPresets(); }
   }));
 }
@@ -515,25 +676,26 @@ function paintPreview(force) {
   flushAdjust();
   box.dataset.name = p.name; box.dataset.folder = S.folder;
   const ed = editableFolder();
-  const btns = S.folder === 'review' ? `<button class="btn green" id="pa">✓ Approve</button><button class="btn red" id="pr">✕ Reject</button>` : S.folder === 'rejected' ? `<button class="btn green" id="pa">✓ Approve after all</button>` : '';
+  // V2.3: both actions always visible (in Rejected, Reject shows it's the current state)
+  const btns = S.folder === 'review' ? `<button class="btn green" id="pa" title="Approve (A)">✓ Approve <kbd>A</kbd></button><button class="btn red" id="pr" title="Reject (X)">✕ Reject <kbd>X</kbd></button>`
+    : S.folder === 'rejected' ? `<button class="btn green" id="pa" title="Approve (A)">✓ Approve <kbd>A</kbd></button><button class="btn red cur" disabled title="This photo is rejected">✕ Rejected</button>` : '';
   box.innerHTML = `<div class="stage" id="stage" title="Click to see 100% (focus check)"><img id="big" src="/thumb/${S.slug}/${encodeURIComponent(p.name)}?s=1600&v=${p.v || 0}" alt="" draggable="false"><img id="zoom" alt="" draggable="false"><span class="zlabel" id="zlabel" hidden></span><span class="before" id="bbadge" hidden>Before</span>
       <button class="arrow l" id="prev" title="Previous (←)">‹</button><button class="arrow r" id="next" title="Next (→)">›</button></div>
     <div class="side">
-    <div class="head"><span class="small soft" id="rv-count"></span><button class="btn x" id="rv-x" title="Close (Esc)">✕</button></div>
-    <div class="small soft" style="word-break:break-all">${esc(p.name)}</div>
+    <div class="head"><span class="status" id="rv-count"></span><button class="btn x" id="rv-x" title="Close (Esc)">✕</button></div>
+    <div class="small muted" style="word-break:break-all;margin-top:-6px">${esc(p.name)}</div>
     ${btns ? `<div class="dec">${btns}</div>` : ''}
-    <div class="row"><button class="btn" id="ba" title="Camera original, no adjustment and no Look (hold B to peek)">Before / After</button><span class="small muted">Only to compare: nothing changes.</span></div>
+    <canvas id="hist" width="512" height="128" title="Histogram of what is on screen"></canvas>
+    <div class="row"><button class="btn" id="ba" title="Camera original, no adjustment and no Look (hold B to peek)">Before / After</button><span class="small muted" style="flex:1">Hold <kbd>B</kbd> to peek.</span>${keysHelp()}</div>
     ${ed ? `<div class="qf">
-      <div class="row"><button class="btn" id="q-auto" title="Exposure, white balance and contrast in one click">✨ Auto</button><button class="btn" id="q-open" title="Adjust (E)">Adjust</button><button class="btn" id="q-reset" title="Back to the photo as shot">Reset</button><span class="small muted" id="q-state" style="margin-left:auto"></span></div>
+      <div class="row"><button class="btn" id="q-auto" title="A balanced, natural exposure (fills the sliders)">✨ Auto</button><button class="btn" id="q-reset" title="Back to the photo as shot">Reset</button><button class="btn" id="q-copy" title="Copy these settings (C)">Copy</button><button class="btn" id="q-paste" title="Paste the copied settings on this photo (V)" ${Q.clip ? '' : 'disabled'}>Paste</button><span class="small muted" id="q-state" style="margin-left:auto"></span></div>
+      <div class="row" style="justify-content:space-between"><span class="small muted">Presets <span id="q-active"></span></span><button type="button" class="btn small" id="q-saveas">+ Save current as preset</button></div>
       <div class="chips" id="q-chips"></div>
       <div id="q-panel" ${Q.open ? '' : 'hidden'}>
-        <div style="display:grid;gap:6px">${SL.map(([k, n]) => `<label class="sl" title="Arrows: 1 step · Shift+arrows: 10 · double-click: back to 0"><span>${n}</span><input type="range" data-k="${k}" min="-100" max="100" step="1" value="0"><output id="o-${k}">0</output></label>`).join('')}</div>
-        <form class="row" id="q-save" style="margin-top:10px"><input type="text" name="name" placeholder="Preset name, e.g. Dark booth" maxlength="40" style="flex:1;min-width:0"><button class="btn">Save as preset</button></form>
-        <div class="small muted" style="margin:10px 0 4px">Presets (saved on this Mac, for every event)</div>
-        <div class="plist" id="q-plist"></div>
+        ${GROUPS.map(([g, list]) => `<div class="grp">${g}</div><div style="display:grid;gap:4px">${list.map(([k, n]) => `<div class="sl" title="Arrows: 1 step · Shift+arrows: 10 · double-click: back to 0"><span data-reset="${k}">${n}</span><input type="range" data-k="${k}" min="-100" max="100" step="1" value="0"><input class="num" type="text" inputmode="decimal" data-n="${k}" value="0" title="${k === 'exposure' ? 'Type the EV, e.g. +0.3' : 'Type a value, -100 to +100'}"></div>`).join('')}</div>`).join('')}
+        <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Manage presets</summary><div class="plist" id="q-plist" style="margin-top:6px"></div></details>
       </div>
     </div>` : ''}
-    ${keysHelp()}
     </div>`;
   $('#pa')?.addEventListener('click', () => decide([p.name], 'approve'));
   $('#pr')?.addEventListener('click', () => decide([p.name], 'reject'));
@@ -541,6 +703,8 @@ function paintPreview(force) {
   $('#prev').onclick = (e) => { e.stopPropagation(); step(-1); };
   $('#next').onclick = (e) => { e.stopPropagation(); step(1); };
   $('#stage').onclick = toggleZoom;
+  $('#kh').onclick = (e) => { e.stopPropagation(); $('#khp').hidden = !$('#khp').hidden; };
+  $('#big').addEventListener('load', drawHist);
   paintCount();
   document.querySelector('.ph.sel')?.scrollIntoView({ block: 'nearest' });
   Q.name = null; Q.adj = null; Q.saved = null; Q.preset = '';  // nothing from the previous photo shows on this one
@@ -550,11 +714,29 @@ function paintPreview(force) {
   paintBA();
   if (!ed) return;
   $('#q-auto').onclick = autoAdjust;
-  $('#q-open').onclick = togglePanel;
   $('#q-reset').onclick = () => setAdj(zeroAdj(), '', true);
+  $('#q-copy').onclick = copySettings;
+  $('#q-paste').onclick = pasteSettings;
+  $('#q-saveas').onclick = savePresetAs;
+  const reset0 = (k) => { if (!Q.name) return; Q.adj[k] = 0; Q.preset = ''; livePreview(); scheduleCommit(); };
+  box.querySelectorAll('[data-reset]').forEach((n) => (n.ondblclick = () => reset0(n.dataset.reset)));
+  box.querySelectorAll('input.num').forEach((n) => {
+    const k = n.dataset.n;
+    const take = () => {
+      if (!Q.name) return;
+      const v = parseFloat(String(n.value).replace(',', '.').replace(/[^0-9.+-]/g, ''));
+      if (!Number.isFinite(v)) { paintSliders(); return; }
+      Q.adj[k] = k === 'exposure' ? Math.max(-2, Math.min(2, Math.round(v * 1000) / 1000)) : toVal(k, Math.max(-100, Math.min(100, Math.round(v))));
+      Q.preset = ''; livePreview(); scheduleCommit();
+    };
+    n.onchange = take;
+    n.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); take(); n.blur(); } if (e.key === 'Escape') { e.stopPropagation(); paintSliders(); n.blur(); } };
+    n.onfocus = () => n.select();
+  });
   box.querySelectorAll('input[type=range]').forEach((r) => {
     const k = r.dataset.k;
-    r.oninput = () => { if (!Q.name) return; Q.adj[k] = toVal(k, +r.value); Q.preset = ''; livePreview(); };
+    paintTrack(r);
+    r.oninput = () => { if (!Q.name) return; Q.adj[k] = toVal(k, +r.value); Q.preset = ''; paintTrack(r); livePreview(); };
     r.onchange = () => scheduleCommit();  // keeps the focus: arrows go on moving this slider
     r.onkeydown = (e) => {  // Shift+arrows = 10 steps (plain arrows: 1 step, the browser does it)
       if (!e.shiftKey || !/^Arrow(Up|Down|Left|Right)$/.test(e.key)) return;
@@ -562,16 +744,9 @@ function paintPreview(force) {
       r.value = Math.max(-100, Math.min(100, +r.value + (/Up|Right/.test(e.key) ? 10 : -10)));
       r.oninput(); scheduleCommit();
     };
-    r.ondblclick = () => { if (!Q.name) return; r.value = 0; Q.adj[k] = 0; Q.preset = ''; livePreview(); scheduleCommit(); };
+    r.ondblclick = () => { r.value = 0; reset0(k); };
     r.onpointerup = () => r.blur();  // after a drag, the letter shortcuts work again
   });
-  $('#q-save').onsubmit = async (e) => {
-    e.preventDefault(); const name = e.target.name.value.trim(); if (!name || !Q.adj) return;
-    const d = await act('/api/adjust/presets', { name, adjust: Q.adj }); if (!d) return;
-    const saved = d.presets.find((x) => x.name.toLowerCase() === name.toLowerCase());
-    Q.presets = d.presets;
-    e.target.name.value = ''; paintPresets(); toast(`Saved as preset ${saved.key} · press ${saved.key} to apply it to a photo`);
-  };
   paintPresets();
   loadEdit(p.name);
 }
@@ -586,8 +761,14 @@ async function loadEdit(name) {
 }
 function paintSliders() {
   if (!Q.adj || !Q.name) return;
-  for (const [k] of SL) { const r = document.querySelector(`#preview input[data-k="${k}"]`); if (r) { if (document.activeElement !== r || toVal(k, +r.value) !== +Q.adj[k]) r.value = toPos(k, Q.adj[k]); const o = $('#o-' + k); o.textContent = fmtAdj(k, Q.adj[k]); o.title = k === 'exposure' ? '' : `${+Q.adj[k]}`; } }
+  for (const [k] of SL) {
+    const r = document.querySelector(`#preview input[data-k="${k}"]`); if (!r) continue;
+    if (document.activeElement !== r || toVal(k, +r.value) !== +Q.adj[k]) r.value = toPos(k, Q.adj[k]);
+    paintTrack(r);
+    const n = document.querySelector(`#preview input[data-n="${k}"]`); if (n && document.activeElement !== n) n.value = fmtNum(k, Q.adj[k]);
+  }
   const st = $('#q-state'); if (st) st.textContent = sameAdj(Q.adj, zeroAdj()) ? 'As shot' : Q.preset ? `Preset: ${Q.preset}` : 'Adjusted';
+  const ac = $('#q-active'); if (ac) ac.innerHTML = Q.preset && !sameAdj(Q.adj, zeroAdj()) ? `· active: <b class="soft">${esc(Q.preset)}</b>` : '';
   document.querySelectorAll('#q-chips [data-pid]').forEach((b) => { const p = Q.presets.find((x) => x.id === b.dataset.pid); b.classList.toggle('on', !!p && onPhoto(p)); });
 }
 function togglePanel() { Q.open = !Q.open; const pn = $('#q-panel'); if (pn) pn.hidden = !Q.open; }
@@ -636,6 +817,55 @@ function usePreset(p) {
   setAdj(p.adjust, p.name, true);
   toast(`Preset ${p.key} · ${p.name} on this photo`);
 }
+// V2.3: copy the settings of one photo, paste them on the next ones (C / V)
+function copySettings() {
+  if (!Q.name || !Q.adj) return;
+  Q.clip = { adj: { ...Q.adj }, preset: Q.preset };
+  const b = $('#q-paste'); if (b) b.disabled = false;
+  toast('Settings copied · open the next photo and press V (Paste)');
+}
+function pasteSettings() {
+  if (!Q.clip || !Q.name || !editableFolder()) return;
+  setAdj(Q.clip.adj, Q.clip.preset, true); toast('Settings pasted on this photo');
+}
+async function savePresetAs() {
+  if (!Q.adj) return;
+  const d = $('#cf');
+  d.innerHTML = `<h2>Save as preset</h2><p>The current sliders, with a name. Press its number (1–9) to use it on any photo.</p>
+    <input type="text" id="pn" maxlength="40" placeholder="e.g. Dark booth" autocomplete="off" style="margin-top:8px"><p class="err small" id="pe" style="margin-top:6px"></p>
+    <div class="acts"><button type="button" class="btn" id="pc">Cancel</button><button type="button" class="btn primary" id="ps">Save preset</button></div>`;
+  const save = async () => {
+    const name = $('#pn', d).value.trim(); if (!name) { $('#pe', d).textContent = 'Give the preset a name.'; return; }
+    try {
+      const r = await api('/api/adjust/presets', { name, adjust: Q.adj });
+      const saved = r.presets.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      Q.presets = r.presets; Q.preset = saved.name; d.close(); paintPresets(); paintSliders();
+      toast(`Saved as preset ${saved.key} · press ${saved.key} to use it on a photo`);
+    } catch (er) { $('#pe', d).textContent = er.message; }
+  };
+  $('#pc', d).onclick = () => d.close(); $('#ps', d).onclick = save;
+  $('#pn', d).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } };
+  d.oncancel = null; d.onclick = null; d.showModal(); $('#pn', d).focus();
+}
+// V2.3: live histogram of what is on screen (the same render the client gets)
+function drawHist() {
+  const big = $('#big'), cv = $('#hist'); if (!big || !cv || !big.naturalWidth) return;
+  try {
+    const w = 200, h = Math.max(1, Math.round(200 * big.naturalHeight / big.naturalWidth));
+    const t = drawHist.c || (drawHist.c = document.createElement('canvas')); t.width = w; t.height = h;
+    const tx = t.getContext('2d', { willReadFrequently: true }); tx.drawImage(big, 0, 0, w, h);
+    const px = tx.getImageData(0, 0, w, h).data, R = new Array(256).fill(0), G = R.slice(), B = R.slice();
+    for (let i = 0; i < px.length; i += 4) { R[px[i]]++; G[px[i + 1]]++; B[px[i + 2]]++; }
+    const max = Math.max(...R.slice(2, 254), ...G.slice(2, 254), ...B.slice(2, 254), 1);
+    const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); c.globalCompositeOperation = 'lighter';
+    for (const [hist, col] of [[R, 'rgba(239,68,68,.75)'], [G, 'rgba(34,197,94,.75)'], [B, 'rgba(59,130,246,.75)']]) {
+      c.fillStyle = col; c.beginPath(); c.moveTo(0, cv.height);
+      hist.forEach((n, i) => c.lineTo(i * cv.width / 255, cv.height - Math.min(1, n / max) * (cv.height - 4)));
+      c.lineTo(cv.width, cv.height); c.closePath(); c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
+  } catch { /* a picture that can't be read: no histogram */ }
+}
 
 async function decide(names, decision) {
   try {
@@ -667,7 +897,7 @@ async function undo() {
 }
 
 document.addEventListener('keydown', (e) => {
-  if (S.route !== 'event' || $('#dlg').open || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (S.route !== 'event' || $('#dlg').open || $('#cf').open || e.metaKey || e.ctrlKey || e.altKey) return;
   if (!$('#rv').open && e.key === 'Enter' && S.photos[S.sel] && !/^(button|a|input|select|textarea)$/i.test(e.target.tagName)) { openReview(S.sel); e.preventDefault(); return; }
   const t = e.target, range = t.tagName === 'INPUT' && t.type === 'range';
   if (/input|select|textarea/i.test(t.tagName) && !range) return;
@@ -681,6 +911,9 @@ document.addEventListener('keydown', (e) => {
   else if ((k === 'r' || k === 'x') && cur && S.folder === 'review') decide([cur.name], 'reject');
   else if (k === 'e' && cur && editableFolder()) togglePanel();
   else if (k === 'z') undo();
+  else if (k === 'c' && cur && editableFolder() && $('#rv').open) copySettings();
+  else if (k === 'v' && cur && editableFolder() && $('#rv').open) pasteSettings();
+  else if (e.key === '?' && $('#rv').open) { const p = $('#khp'); if (p) p.hidden = !p.hidden; }
   else if (/^[1-9]$/.test(e.key)) usePreset(Q.presets[+e.key - 1]);
   else return;
   if (range) t.blur();
@@ -688,7 +921,7 @@ document.addEventListener('keydown', (e) => {
 
 function step(d) { const i = S.sel + d; if (i < 0 || i >= S.photos.length) return; S.sel = i; paintGrid(); }
 function paintCount() {
-  const c = $('#rv-count'); if (c) c.textContent = `${S.sel + 1} of ${S.photos.length} · ${S.folder === 'review' ? 'To review' : S.folder === 'sent' ? 'In gallery' : 'Rejected'}`;
+  const c = $('#rv-count'); if (c) c.innerHTML = `<b>${S.sel + 1} of ${S.photos.length}</b> · <span class="st-${S.folder}">${S.folder === 'review' ? 'To review' : S.folder === 'sent' ? 'In gallery' : 'Rejected'}</span>`;
   const pv = $('#prev'), nx = $('#next'); if (pv) pv.disabled = S.sel <= 0; if (nx) nx.disabled = S.sel >= S.photos.length - 1;
 }
 async function act(path, body) { try { return await api(path, body); } catch (e) { toast(e.message, 5000); return null; } }
@@ -698,7 +931,7 @@ async function sendMsg(kind) {
   const ev = S.ev, ch = chans(ev);
   const to = ch.map((c) => c === 'sms' ? (ev.client_mobile ? `SMS to ${fmtPhone(ev.client_mobile)}` : '') : (ev.client_email ? `email to ${ev.client_email}` : '')).filter(Boolean);
   if (!to.length || (ch.includes('email') && !ev.client_email)) { toast(`Add the client ${ch.includes('email') ? 'email' : 'mobile'} first (Edit).`, 4000); return; }
-  if (!confirm(`Send ${what} by ${to.join(' and ')}?`)) return;
+  if (!await ask({ title: kind === 'start' ? 'Send gallery link?' : 'Send update now?', body: `<p>${esc(to.join(' and '))}</p>`, ok: 'Send' })) return;
   const r = await act(`/api/events/${S.slug}/notify`, { kind });
   if (!r) { loadSms(); return; }
   if (!r.sent) { toast('No new photos in the gallery since the last message.'); return; }
@@ -707,32 +940,15 @@ async function sendMsg(kind) {
   paintSms(r.log); refreshEvent();
 }
 
-function recapDialog(music) {
-  const job = S.state?.recaps?.[S.slug];
-  const dlg = $('#dlg');
-  dlg.innerHTML = `<h2>Recap reel (30–60 s, 9:16)</h2>
-    <p class="muted small">Uses the clips the camera sent (${S.ev.counters?.videos ?? 0}), the event LUT and signature, cut on the beat. You approve it before it goes anywhere.</p>
-    ${job ? `<p class="${job.state === 'error' ? 'err' : 'soft'}">Last recap: ${esc(job.state)}${job.error ? ' — ' + esc(job.error) : ''} ${job.state === 'done' ? `· <a href="/recap/${S.slug}" target="_blank">watch</a>` : ''}</p>` : ''}
-    <form class="grid" id="rf">
-      <label class="full"><span>Licensed track (from ${esc(assetsDir())})</span><select name="music"><option value="">No music (test)</option>${music.map((m) => `<option>${esc(m)}</option>`).join('')}</select></label>
-      <label><span>BPM</span><input type="number" name="bpm" value="120" min="60" max="200"></label>
-      <label><span>Length (s)</span><input type="number" name="duration" value="45" min="30" max="60"></label>
-      <div class="full row"><button type="button" class="btn" id="x" style="margin-left:auto">Close</button><button class="btn primary">Build recap</button></div>
-    </form>`;
-  $('#x', dlg).onclick = () => dlg.close();
-  $('#rf', dlg).onsubmit = async (e) => { e.preventDefault(); const r = await act(`/api/events/${S.slug}/recap`, Object.fromEntries(new FormData(e.target))); if (r) { toast('Building the recap… it shows here when ready.', 4000); dlg.close(); } };
-  dlg.showModal();
-}
-
 // ── looks ─────────────────────────────────────────────────────
 async function renderLooks() {
   const { looks } = await api('/api/looks');
   $('#view').innerHTML = `
-    <div class="row"><h1>Looks</h1><span class="muted small">Color (LUT) + signature + size, ready to pick in each event.</span><button class="btn primary" id="newlook" style="margin-left:auto">+ New Look</button></div>
+    <div class="row"><h1>Looks</h1><span class="muted small">Color (LUT, optional) + signature (optional) + size, ready to pick in each event.</span><button class="btn primary" id="newlook" style="margin-left:auto">+ New Look</button></div>
     <div class="looks">${looks.map((l) => `
       <div class="card look">
         ${l.missing.length ? `<div class="empty" style="padding:30px 10px">Missing: ${esc(l.missing.join(', '))}<br><span class="small">Edit and drop the file.</span></div>` : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}
-        <div class="row" style="margin-top:8px;flex-wrap:nowrap"><div style="min-width:0"><b>${esc(l.name)}</b><div class="muted small">${esc(l.style_label)} · ${l.long_edge}px</div></div><button class="btn" data-edit="${esc(l.slug)}" style="margin-left:auto">Edit</button><button class="btn" data-del="${esc(l.slug)}">Delete</button></div>
+        <div class="row" style="margin-top:8px;flex-wrap:nowrap"><div style="min-width:0"><b>${esc(l.name)}</b><div class="muted small">${esc(l.color_label || '')} · ${esc(l.style_label)} · ${l.long_edge}px</div></div><button class="btn" data-edit="${esc(l.slug)}" style="margin-left:auto">Edit</button><button class="btn" data-del="${esc(l.slug)}">Delete</button></div>
       </div>`).join('')}</div>
     ${looks.length ? '' : `<div class="empty" style="margin-top:16px">No Looks yet. Create one before the next event.</div>`}`;
   $('#newlook').onclick = () => lookForm();
@@ -748,24 +964,24 @@ async function uploadFile(file) {
 }
 
 function lookForm(look) {
-  const L = { name: '', lut: '', signature: '', signature_portrait: '', style: 'frame', long_edge: 2048, ...(look || {}) };
+  const L = { name: '', lut: '', signature: '', signature_portrait: '', style: 'none', long_edge: 2048, ...(look || {}) };
+  L.use_lut = !!L.lut;  // V2.3: LUT and signature are optional
   const dlg = $('#dlg'); dlg.classList.add('wide');
   const slot = (key, label, ext) => `<div class="drop ${L[key] ? 'has' : ''}" data-key="${key}" data-ext="${ext}"><b class="small">${label}</b><span class="fn ${L[key] ? 'ok' : 'muted'}">${L[key] ? '✓ ' + esc(L[key]) : 'Drag the ' + ext + ' file here'}</span><span class="row" style="justify-content:center"><button type="button" class="btn small choose">Choose file</button>${L[key] && key !== 'lut' && key !== 'signature' ? '<button type="button" class="btn small clear">Remove</button>' : ''}</span><input type="file" accept="${ext}" hidden></div>`;
   dlg.innerHTML = `
     <h2>${look ? 'Edit Look' : 'New Look'}</h2>
     <form id="lf" class="grid">
       <label><span>Name</span><input type="text" name="name" required value="${esc(L.name)}" placeholder="Brand X warm"></label>
-      <div class="row" style="align-items:end">
-        <label style="flex:1"><span>Signature style</span><select name="style"><option value="frame" ${L.style === 'frame' ? 'selected' : ''}>Full frame</option><option value="logo" ${L.style === 'logo' ? 'selected' : ''}>Corner logo</option><option value="none" ${L.style === 'none' ? 'selected' : ''}>No signature</option></select></label>
-        <label style="flex:1"><span>Output size</span><select name="long_edge">${[2048, 2560, 1600].map((n) => `<option ${+L.long_edge === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      </div>
-      <div class="full drops">${slot('lut', 'Color (LUT)', '.cube')}${slot('signature', 'Signature · horizontal', '.png')}${slot('signature_portrait', 'Signature · vertical', '.png')}</div>
+      <label><span>Output size (long edge)</span><select name="long_edge">${[2048, 2560, 1600].map((n) => `<option ${+L.long_edge === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      <div><span class="small muted" style="display:block;margin-bottom:4px">Color</span><div class="seg" id="seg-lut"><button type="button" data-v="0">No color change</button><button type="button" data-v="1">Use a LUT (.cube)</button></div></div>
+      <div><span class="small muted" style="display:block;margin-bottom:4px">Signature</span><div class="seg" id="seg-sig"><button type="button" data-v="none">No signature</button><button type="button" data-v="frame">Full frame</button><button type="button" data-v="logo">Corner logo</button></div></div>
+      <div class="full drops">${slot('lut', 'Color (LUT)', '.cube')}${slot('signature', 'Signature · horizontal', '.png')}${slot('signature_portrait', 'Signature · vertical (optional)', '.png')}</div>
       <div class="full"><div class="small muted" style="margin-bottom:6px">Preview on a sample photo</div><div class="pv" id="pv"></div></div>
       <div class="full row">${look ? '<button type="button" class="btn red" id="ldel">Delete</button>' : ''}<span class="err" id="lerr"></span><button type="button" class="btn" id="lcancel" style="margin-left:auto">Cancel</button><button class="btn primary">Save Look</button></div>
     </form>`;
   const f = $('#lf', dlg);
   const preview = () => {
-    const q = (o, w) => '/look-preview?' + new URLSearchParams({ lut: L.lut, signature: L.signature, signature_portrait: L.signature_portrait, style: f.style.value, orient: o, which: w });
+    const q = (o, w) => '/look-preview?' + new URLSearchParams({ lut: L.use_lut ? L.lut : '', signature: L.style === 'none' ? '' : L.signature, signature_portrait: L.style === 'none' ? '' : L.signature_portrait, style: L.style, orient: o, which: w });
     $('#pv', dlg).innerHTML = `<figure><img src="${q('h', 'before')}"><figcaption>Before</figcaption></figure><figure><img src="${q('h', 'after')}"><figcaption>After · horizontal</figcaption></figure><figure><img src="${q('v', 'before')}"><figcaption>Before</figcaption></figure><figure><img src="${q('v', 'after')}"><figcaption>After · vertical</figcaption></figure>`;
   };
   const take = async (box, file) => {
@@ -773,25 +989,34 @@ function lookForm(look) {
     if (!file.name.toLowerCase().endsWith(ext)) { $('#lerr', dlg).textContent = `That box takes a ${ext} file.`; return; }
     $('#lerr', dlg).textContent = ''; box.querySelector('.fn').textContent = 'Copying…';
     try { L[box.dataset.key] = await uploadFile(file); } catch (e) { $('#lerr', dlg).textContent = e.message; }
-    box.outerHTML = slot(box.dataset.key, box.querySelector('b').textContent, ext); wire(); preview();
+    box.outerHTML = slot(box.dataset.key, box.querySelector('b').textContent, ext); wire(); segs(); preview();
   };
+  // V2.3: the two choices; the file boxes show only for what is on
+  const segs = () => {
+    dlg.querySelectorAll('#seg-lut button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === L.use_lut));
+    dlg.querySelectorAll('#seg-sig button').forEach((b) => b.classList.toggle('on', b.dataset.v === L.style));
+    dlg.querySelector('.drop[data-key="lut"]').classList.toggle('off', !L.use_lut);
+    dlg.querySelectorAll('.drop[data-key^="signature"]').forEach((x) => x.classList.toggle('off', L.style === 'none'));
+  };
+  dlg.querySelectorAll('#seg-lut button').forEach((b) => (b.onclick = () => { L.use_lut = b.dataset.v === '1'; segs(); preview(); }));
+  dlg.querySelectorAll('#seg-sig button').forEach((b) => (b.onclick = () => { L.style = b.dataset.v; segs(); preview(); }));
   const wire = () => dlg.querySelectorAll('.drop').forEach((box) => {
     const input = box.querySelector('input');
     box.querySelector('.choose').onclick = () => input.click();
     input.onchange = () => input.files[0] && take(box, input.files[0]);
-    box.querySelector('.clear')?.addEventListener('click', () => { L[box.dataset.key] = ''; box.outerHTML = slot(box.dataset.key, box.querySelector('b').textContent, box.dataset.ext); wire(); preview(); });
+    box.querySelector('.clear')?.addEventListener('click', () => { L[box.dataset.key] = ''; box.outerHTML = slot(box.dataset.key, box.querySelector('b').textContent, box.dataset.ext); wire(); segs(); preview(); });
     box.ondragover = (e) => { e.preventDefault(); box.classList.add('over'); };
     box.ondragleave = () => box.classList.remove('over');
     box.ondrop = (e) => { e.preventDefault(); box.classList.remove('over'); const file = e.dataTransfer.files[0]; if (file) take(box, file); };
   });
-  wire(); preview();
-  f.style.onchange = preview;
+  wire(); segs(); preview();
   $('#lcancel', dlg).onclick = () => dlg.close();
   $('#ldel', dlg)?.addEventListener('click', () => deleteLook(look));
   f.onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api(look ? `/api/looks/${look.slug}` : '/api/looks', { name: f.name.value, style: f.style.value, long_edge: f.long_edge.value, lut: L.lut, signature: L.signature, signature_portrait: L.signature_portrait });
+      if (L.use_lut && !L.lut) { $('#lerr', dlg).textContent = 'Add the .cube file, or choose “No color change”.'; return; }
+      await api(look ? `/api/looks/${look.slug}` : '/api/looks', { name: f.name.value, style: L.style, use_lut: L.use_lut, long_edge: f.long_edge.value, lut: L.use_lut ? L.lut : '', signature: L.signature, signature_portrait: L.signature_portrait });
       dlg.close(); toast('Look saved ✓'); if (S.route === 'looks') renderLooks(); else render();
     } catch (er) { $('#lerr', dlg).textContent = er.message; }
   };

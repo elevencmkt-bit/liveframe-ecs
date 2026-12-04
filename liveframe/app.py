@@ -26,6 +26,7 @@ from .looks import LookError
 from .studio import Studio, StudioError
 
 MAX_ASSET = 60 * 1024 * 1024  # a 65-point .cube is ~10 MB; signature PNGs a few MB
+MAX_PHOTO = 80 * 1024 * 1024  # V2.3 Add photos: one JPEG (a 60 MP JPEG is ~30 MB)
 
 log = logging.getLogger("liveframe.app")
 WEB = Path(__file__).parent / "web"
@@ -140,9 +141,6 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                 if len(parts) == 3 and parts[0] == "photo":
                     p = studio.find_photo(parts[1], parts[2])
                     return self._file(p, "image/jpeg") if p else self._json({"error": "not found"}, 404)
-                if len(parts) == 2 and parts[0] == "recap":
-                    f = studio.event(parts[1]).root / "recap" / f"{parts[1]}_recap.mp4"
-                    return self._file(f, "video/mp4") if f.exists() else self._json({"error": "not found"}, 404)
                 return self._json({"error": "not found"}, 404)
             except (StudioError, ConfigError, LookError, AdjustError) as exc:
                 return self._json({"error": str(exc)}, 400)
@@ -158,6 +156,15 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
             data = self.rfile.read(n)
             return self._json({"name": studio.looks.add_file(unquote(self.headers.get("x-file-name", "")), data)}, 201)
 
+        def _photo_upload(self, slug: str):
+            """Raw JPEG body (Add photos box) → the event's watched folder. Name in x-file-name."""
+            n = int(self.headers.get("content-length") or 0)
+            if not n or n > MAX_PHOTO:
+                raise StudioError(f"File is empty or larger than {MAX_PHOTO // 1024 // 1024} MB.")
+            from urllib.parse import unquote
+            data = self.rfile.read(n)
+            return self._json(studio.add_photo(slug, unquote(self.headers.get("x-file-name", "")), data), 201)
+
         def do_POST(self):
             # Custom header = a browser on another site can't post here without a CORS preflight we never answer.
             if not self._host_ok() or self.headers.get("x-liveframe") != "1":
@@ -166,6 +173,8 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
             try:
                 if parts == ["api", "assets"]:
                     return self._asset_upload()
+                if len(parts) == 4 and parts[:2] == ["api", "events"] and parts[3] == "add-photo":
+                    return self._photo_upload(parts[2])  # V2.3: photos from another camera
                 body = self._body()
                 if parts == ["api", "looks"]:
                     return self._json(studio.looks.save(body), 201)
@@ -220,9 +229,11 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                         return self._json(studio.shuffle_cover(slug))
                     if action == "notify":
                         return self._json(studio.send_sms(slug, str(body.get("kind", "update"))))
-                    if action == "recap":
-                        return self._json(studio.start_recap(slug, body.get("music"), float(body.get("bpm") or 120),
-                                                             float(body.get("duration") or 45)))
+                    if action == "delete":  # V2.3
+                        return self._json(studio.delete_event(slug, bool(body.get("gallery")), bool(body.get("files")),
+                                                              str(body.get("confirm") or "")))
+                    if action == "open-folder":  # V2.3 Add photos → Show in Finder
+                        return self._json(studio.open_photo_folder(slug))
                     if action == "gallery":
                         return self._json(studio.refresh_gallery(slug))
                 return self._json({"error": "not found"}, 404)

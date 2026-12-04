@@ -34,6 +34,8 @@ class FakeHub:
         self.down = False                   # the Hub can't be reached / answers 503
         self.emails: list[dict] = []        # V2.2.3: client emails the Hub was asked to send
         self.email_fail = False
+        self.can_delete = False             # V2.3: POST /api/liveframe/delete (the real Hub doesn't have it yet)
+        self.deleted = 0
         hub = self
 
         class H(BaseHTTPRequestHandler):
@@ -76,6 +78,14 @@ class FakeHub:
                         return self._out(200, {"sent": False, "reason": "Email is not configured in the Hub"})
                     hub.emails.append({**body, "auth": "gallery" if auth == f"Bearer {KEY}" else "studio"})
                     return self._out(200, {"sent": True})
+                if self.path == "/api/liveframe/delete":  # V2.3: Delete event → also the client gallery
+                    if not hub.can_delete:
+                        return self._out(404, {"error": "not found"})
+                    if self.headers.get("authorization") != f"Bearer {KEY}":
+                        return self._out(401, {"error": "invalid key"})
+                    hub.deleted += 1
+                    hub.files.clear()
+                    return self._out(200, {"deleted": True})
                 if self.path == "/api/liveframe/event":
                     if self.headers.get("authorization") != f"Bearer {STUDIO}":
                         return self._out(401, {"error": "invalid key"})

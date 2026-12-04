@@ -100,6 +100,7 @@ class TestDeleteLook(LookBase):
         use = self.st.look_usage("ecs-clean")
         self.assertTrue(use["builtin"])
         self.st.delete_look("ecs-clean")
+        self.st.delete_look("original")  # V2.3 built-in
         r = self.st.delete_look("ecs-neutral")
         self.assertEqual(r["looks_left"], 0)
         self.assertEqual(self.st.looks.all(), [])
