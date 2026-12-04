@@ -1,27 +1,5 @@
 # LiveFrame ECS
 
-## V2.4 · LiveTake: vídeo curto ao vivo, até 30 s (04/12/2026)
-
-Produto separado do LiveFrame (que continua só foto): mesma app, tela própria. Na tela do evento, botão **🎬 LiveTake**.
-
-**Antes do evento (Setup do LiveTake):** template *Clean cuts* (o único desta rodada), a trilha licenciada (arrastar o M4A/MP3/WAV; o app não traz música), o título do começo (padrão: nome do evento), as 2 linhas do cartão final (padrão: cliente + Eleven Creative Studio) ou um PNG de cartão final, e *Use the event Look* (LUT + assinatura vertical do evento; liga/desliga). O BPM é lido da trilha; dá para digitar se preferir.
-
-**No evento:**
-1. Copiar poucos clipes curtos do cartão/SSD para a pasta de clipes (*Show clips folder*) ou *Add clips*.
-2. Cada clipe é preparado sozinho (cópia leve + leitura de movimento) e a prévia sai quando todos estão prontos.
-3. Ajustar se quiser: ↑ ↓ (ordem), o slider (onde o clipe começa; *Auto start* volta ao automático), *Left / Center / Right* (o pedaço do quadro horizontal que fica no 9:16), *Remove* / *Put back*. Cada mudança refaz a prévia.
-4. **Approve & export** → o arquivo final 1080×1920 (H.264, AAC) é feito em segundo plano e fica no Mac: `work/<evento>/livetake/<evento>-livetake.mp4` (*Show in Finder*). Nada vai para o cliente: a galeria do Hub ainda só aceita foto.
-
-**Como monta:** ordem pela hora de gravação (nomes numerados `01_…`, `2-…` seguem o número); a trilha começa na primeira batida e todo corte cai numa batida; cada plano tem de 1 a 6 s (em blocos de 2 batidas), o vídeo inteiro (com 2 s de cartão final) tem no máximo 30 s; o trecho de cada clipe é o do meio, puxado para onde há mais movimento, sem o começo/fim tremido. Poucos clipes = vídeo mais curto (e não planos lentos): para 30 s, uns 5 a 7 clipes de 6 s ou mais.
-
-**LiveFrame primeiro:** todo ffmpeg do LiveTake roda com prioridade baixa (`nice`), um clipe por vez, prévia pequena (360×640) e o final numa fila própria. No Mac usa a decodificação e o encoder de vídeo do próprio chip (VideoToolbox), com volta automática para o modo normal se falhar.
-
-**Tempos:** a tela mostra *Times on this Mac* (clipe pronto, prévia, arquivo final) e grava em `work/<evento>/livetake/timings.log`. O autoteste do build (`Montar LiveFrame.command`) também imprime `livetake ok (2 clips 4K → preview X s, final Y s …)`.
-
-**Limites desta rodada:** 1 template; só 9:16; sem som ambiente dos clipes (a trilha cobre tudo); sem legenda; sem tracking automático (só Left/Center/Right); sem upload para a galeria. Clipe em S-Log/HLG com a LUT de foto fica com cor errada: para o LiveTake, gravar em perfil padrão ou desligar o Look. RAW de vídeo não.
-
-Rotas novas: `GET /api/events/<e>/livetake`, `POST /api/events/<e>/livetake/{setup,edit,approve,retry,open-folder,add-clip}`, `POST /api/livetake/music`, `GET /livetake/<e>/{preview,final}.mp4` (com Range), `GET /livetake-thumb/<e>/<clipe>`.
-
 ## V2.3.1 · Auto que lê a foto e miniaturas que não ficam pretas (04/12/2026)
 
 - **Auto lê a própria foto.** A exposição agora é medida como um fotômetro (média logarítmica da luz): foto escura sobe para um meio saudável mesmo com abajur ou janela no quadro; foto bem exposta fica com Exposure 0; foto clara só desce se estiver estourada de verdade (no máximo −0,6 EV).
