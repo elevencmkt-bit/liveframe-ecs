@@ -116,6 +116,8 @@
   .qf { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; display: grid; gap: 10px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .pchip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; font-size: 12.5px; color: var(--soft); }
+  .presetrow { gap: 8px; align-items: center; } .presetrow select { flex: 1; min-width: 0; }
+  .rcpts { display: grid; gap: 6px; margin-bottom: 6px; }
   .pchip kbd { margin-right: 4px; } .pchip.on { border-color: var(--yellow); color: var(--ink); box-shadow: 0 0 0 1px var(--yellow); }
   .sl { display: grid; grid-template-columns: 92px minmax(0, 1fr) 72px; gap: 8px; align-items: center; font-size: 12.5px; }
   .sl input { width: 100%; accent-color: var(--yellow); } .sl output { text-align: right; color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -241,10 +243,18 @@ async function pollState() {
     const cam = st.camera || {};
     if (st.version) $('#ver').textContent = 'v' + st.version;
     setPill('#pill-camera', cam.connected ? 'ok' : cam.disabled ? 'bad' : '', cam.connected ? 'Camera connected ✓' : cam.disabled ? 'Camera: use the cable' : 'Camera not connected');
-    setPill('#pill-net', st.online ? 'ok' : 'bad', st.online ? 'Online ✓' : 'Offline · photos wait');
+    setPill('#pill-net', ...netPill(st));
     setPill('#pill-active', st.active ? 'ok' : '', st.active ? `Live: ${st.active_name || st.active}` : 'No live event');
     if (S.route === 'setup' && st.setup) paintSetupChecks(st.setup);
   } catch { setPill('#pill-camera', 'bad', 'App stopped'); }
+}
+// V2.5: camera → Mac never needs the internet; this pill is only about Mac → gallery (and SMS)
+function netPill(st) {
+  const u = st.upload || {}, q = u.queue || 0, eta = u.eta > 90 ? ` · ~${Math.round(u.eta / 60)} min` : '';
+  if (!st.online) return ['bad', q ? `Offline · ${q} waiting to upload` : 'Offline · photos wait'];
+  if (u.state === 'failing') return ['bad', `Upload failing · ${q} waiting`];
+  if (u.state === 'slow') return ['warn', `Slow internet · ${q ? q + ' waiting' + eta : u.per_photo + ' s per photo'}`];
+  return ['ok', q ? `Sending ${q} to the gallery${eta}` : 'Online ✓'];
 }
 function setPill(sel, cls, text) { const p = $(sel); p.querySelector('.dot').className = 'dot ' + cls; p.querySelector('span').textContent = text; }
 const assetsDir = () => (S.state?.home || '~/LiveFrame') + '/assets';
@@ -417,8 +427,8 @@ async function eventForm(ev) {
         ${!ready.length && ev ? `<p class="err small">No Look ready yet. <a href="#/looks" id="tolooks">Create one in Looks</a>.</p>` : ''}
       </div>
       <label class="full"><span>Notify the client by</span><select name="notice_channel" id="chan">${[['sms', 'SMS'], ['email', 'Email'], ['both', 'SMS + Email']].map(([v, n]) => `<option value="${v}" ${(ev?.notice_channel || 'sms') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-      <label class="full smsf"><span>Client mobile (SMS)</span><input type="text" name="client_mobile" value="${esc(ev?.client_mobile || '')}" placeholder="+1 407 555 0123"></label>
-      <label class="full mailf"><span>Client email</span><input type="email" name="client_email" value="${esc(ev?.client_email || '')}" placeholder="name@company.com" autocomplete="off"></label>
+      <div class="full smsf"><span class="small muted" style="display:block;margin-bottom:6px">Client mobile (SMS) — everyone here gets the link and the updates</span><div class="rcpts" data-kind="mobile">${rcptRows('client_mobiles', ev?.client_mobiles?.length ? ev.client_mobiles.map(fmtPhone) : [''], '+1 407 555 0123', 'text')}</div><button type="button" class="btn small addr" data-for="mobile">+ Add another mobile</button></div>
+      <div class="full mailf"><span class="small muted" style="display:block;margin-bottom:6px">Client email — everyone here gets the link and the updates</span><div class="rcpts" data-kind="email">${rcptRows('client_emails', ev?.client_emails?.length ? ev.client_emails : [''], 'name@company.com', 'email')}</div><button type="button" class="btn small addr" data-for="email">+ Add another email</button></div>
       <details class="adv"><summary>Advanced</summary>
         <div class="grid">
           <label><span>Curation</span><select name="curation"><option value="review" ${ev?.curation !== 'all' ? 'selected' : ''}>Review — I approve each photo</option><option value="all" ${ev?.curation === 'all' ? 'selected' : ''}>All — publish everything</option></select></label>
@@ -436,21 +446,54 @@ async function eventForm(ev) {
   const sync = () => { const hubOn = f.backend.value === 'hub'; dlg.querySelectorAll('.hubf').forEach((x) => (x.style.display = hubOn && !x.classList.contains('keyf') ? '' : 'none')); dlg.querySelectorAll('.drivef').forEach((x) => (x.style.display = hubOn ? 'none' : '')); };
   f.backend.onchange = sync; sync();
   // V2.2.3: only the field the chosen channel needs (a hidden field keeps its value)
-  const syncChan = () => { const c = f.notice_channel.value; dlg.querySelector('.smsf').style.display = c === 'email' ? 'none' : ''; dlg.querySelector('.mailf').style.display = c === 'sms' ? 'none' : ''; f.client_email.required = c !== 'sms'; };
+  const syncChan = () => { const c = f.notice_channel.value; dlg.querySelector('.smsf').style.display = c === 'email' ? 'none' : ''; dlg.querySelector('.mailf').style.display = c === 'sms' ? 'none' : ''; };
   f.notice_channel.onchange = syncChan; syncChan();
+  wireRcpts(dlg);
   $('#tolooks', dlg)?.addEventListener('click', () => dlg.close());
   $('#mklook', dlg)?.addEventListener('click', () => { dlg.close(); lookForm(); });
   $('#cancel', dlg).onclick = () => dlg.close();
   f.onsubmit = async (e) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
-    if (body.notice_channel !== 'sms' && !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/.test(body.client_email.trim())) { $('#ferr', dlg).textContent = 'Client email: that doesn’t look like an email address.'; return; }
+    // V2.5: one or more of each (empty rows are ignored)
+    body.client_mobiles = [...f.querySelectorAll('[name="client_mobiles"]')].map((x) => x.value.trim()).filter(Boolean);
+    body.client_emails = [...f.querySelectorAll('[name="client_emails"]')].map((x) => x.value.trim()).filter(Boolean);
+    const badMail = body.client_emails.find((m) => !/^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[A-Za-z]{2,}$/.test(m));
+    if (badMail) { $('#ferr', dlg).textContent = `Email ${badMail}: that doesn’t look like an email address.`; return; }
+    if (body.notice_channel !== 'sms' && !body.client_emails.length) { $('#ferr', dlg).textContent = 'Add the client’s email, or choose SMS.'; return; }
     try {
       const r = await api(ev ? `/api/events/${ev.slug}/edit` : '/api/events', body);
       dlg.close(); S.data = null; toast(ev ? 'Saved ✓' : 'Event created ✓'); go('event', r.slug);
+      if (ev) offerLinkToNew(ev, r);
     } catch (er) { $('#ferr', dlg).textContent = er.message; }
   };
   dlg.showModal();
+}
+
+// V2.5: several mobiles / emails per event, and more can be added during the event
+const rcptRow = (name, v, ph, type) => `<div class="row rcpt"><input type="${type}" name="${name}" value="${esc(v || '')}" placeholder="${esc(ph)}" autocomplete="off" style="flex:1"><button type="button" class="xbtn" data-rm title="Remove">✕</button></div>`;
+const rcptRows = (name, list, ph, type) => list.map((v) => rcptRow(name, v, ph, type)).join('');
+function wireRcpts(dlg) {
+  const wireRm = () => dlg.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => { const box = b.closest('.rcpts'); if (box.querySelectorAll('.rcpt').length > 1) b.closest('.rcpt').remove(); else b.closest('.rcpt').querySelector('input').value = ''; }));
+  dlg.querySelectorAll('.addr').forEach((b) => (b.onclick = () => {
+    const mob = b.dataset.for === 'mobile', box = dlg.querySelector(`.rcpts[data-kind="${b.dataset.for}"]`);
+    if (box.querySelectorAll('.rcpt').length >= 10) { toast('Up to 10 per event.'); return; }
+    box.insertAdjacentHTML('beforeend', rcptRow(mob ? 'client_mobiles' : 'client_emails', '', mob ? '+1 407 555 0123' : 'name@company.com', mob ? 'text' : 'email'));
+    box.lastElementChild.querySelector('input').focus(); wireRm();
+  }));
+  wireRm();
+}
+// after Edit on an event that already has its gallery: the people just added can get the link right away
+async function offerLinkToNew(before, after) {
+  if (!after.gallery_link || !['live', 'paused'].includes(after.status)) return;
+  const ch = chans(after);
+  const fresh = [...(ch.includes('sms') ? (after.client_mobiles || []).filter((m) => !(before.client_mobiles || []).includes(m)) : []),
+    ...(ch.includes('email') ? (after.client_emails || []).filter((m) => !(before.client_emails || []).map((x) => x.toLowerCase()).includes(m.toLowerCase())) : [])];
+  if (!fresh.length) return;
+  if (!await ask({ title: 'Send the gallery link to the new contact?', body: `<p>${fresh.map((x) => esc(x.includes('@') ? x : fmtPhone(x))).join('<br>')}</p><p class="muted small">From now on they also get the hourly updates.</p>`, ok: 'Send', cancel: 'Not now' })) return;
+  const r = await act(`/api/events/${after.slug}/notify`, { kind: 'start', to: fresh });
+  if (r?.sent) toast(`Gallery link sent to ${r.to.length} new contact${r.to.length > 1 ? 's' : ''} ✓` + (r.errors?.length ? ` · ${r.errors.join(' · ')}` : ''), r.errors?.length ? 6000 : 3500);
+  loadSms();
 }
 
 // ── live screen ───────────────────────────────────────────────
@@ -506,8 +549,9 @@ async function renderEvent() {
 // V2.2.3: the client gets the notices by SMS, email or both (Edit event)
 const chans = (ev) => ev.notice_channel === 'both' ? ['sms', 'email'] : [ev.notice_channel || 'sms'];
 function noticeTo(ev) {
-  return chans(ev).map((c) => c === 'sms' ? `SMS to ${ev.client_mobile ? esc(fmtPhone(ev.client_mobile)) : '<a href="#" class="addmob">add the client mobile</a>'}`
-    : `Email to ${ev.client_email ? esc(ev.client_email) : '<a href="#" class="addmob">add the client email</a>'}`).join(' · ');
+  const many = (list, f) => list.length > 2 ? `${esc(f(list[0]))} + ${list.length - 1} more` : list.map((x) => esc(f(x))).join(', ');
+  return chans(ev).map((c) => c === 'sms' ? `SMS to ${ev.client_mobiles?.length ? many(ev.client_mobiles, fmtPhone) : '<a href="#" class="addmob">add the client mobile</a>'}`
+    : `Email to ${ev.client_emails?.length ? many(ev.client_emails, (x) => x) : '<a href="#" class="addmob">add the client email</a>'}`).join(' · ') + ` · <a href="#" class="addmob">+ add someone</a>`;
 }
 async function loadSms() {
   if (S.route !== 'event') return;
@@ -528,9 +572,16 @@ function paintEvent() {
   $('#glink').innerHTML = ev.gallery_link ? `<a href="${esc(ev.gallery_link)}" target="_blank">${esc(ev.gallery_link)}</a>` : `<span class="muted">${ev.backend === 'hub' ? 'Creating the gallery in the Hub…' : 'No gallery link yet (Edit → Advanced).'}</span> <a href="#" id="gcheck">Check now</a>`;
   $('#gcheck')?.addEventListener('click', async (e) => { e.preventDefault(); const r = await act(`/api/events/${S.slug}/gallery`, {}); if (r?.error) toast(r.error, 5000); refreshEvent(); });
   const online = S.state?.online;
-  $('#qinfo').textContent = c.queue ? (online ? `${c.queue} going to the gallery…` : `Offline: ${c.queue} waiting in the queue — they go out when the internet is back.`) + (c.retry_error ? ` (${c.retry_error})` : '') : c.sent ? `All approved photos are in the gallery. Last client notice: ${ago(c.last_notice)}.` : '';
+  const up = S.state?.upload || {};
+  const speed = up.per_photo ? ` · internet: ${up.per_photo} s per photo (${up.kbps >= 1024 ? (up.kbps / 1024).toFixed(1) + ' MB/s' : up.kbps + ' KB/s'})` : '';
+  $('#qinfo').textContent = c.queue ? (online ? `${c.queue} going to the gallery${up.eta > 60 ? `, about ${Math.round(up.eta / 60)} min` : ''}…${speed}` : `Offline: ${c.queue} waiting in the queue — they go out when the internet is back.`) + (up.state === 'slow' ? ' Slow internet: the camera keeps sending to the Mac normally, only the gallery waits.' : '') + (c.retry_error ? ` (${c.retry_error})` : '') : c.sent ? `All approved photos are in the gallery. Last client notice: ${ago(c.last_notice)}.${speed}` : '';
   $('#notify').textContent = c.since_notice ? `Send update now (${c.since_notice} new)` : 'Send update now';
   const warn = [];
+  const miss = ev.missing || {};
+  if (miss.count) {
+    const r = miss.ranges || [], list = r.map((x) => x.from === x.to ? x.from : `${x.from} to ${x.to}`).join(', ') + (miss.more_ranges ? `, +${miss.more_ranges} more` : '');
+    warn.push(`<b>${miss.count} photo${miss.count > 1 ? 's' : ''} didn’t arrive from the camera</b> (${esc(list)}). To get ${miss.count > 1 ? 'them' : 'it'}: on the camera, <b>MENU → Network → FTP Transfer Func. → FTP Transfer → Target Group: All · Transfer Target: Not Transferred → OK</b>. The camera sends only what is missing; nothing else to do here. <a href="#" id="misshide">Deleted on the camera? Hide this</a>`);
+  }
   if (c.raw) warn.push(`RAW received: set the camera to RAW &amp; JPEG, send JPEG only. (${c.raw} RAW file${c.raw > 1 ? 's' : ''} ignored)`);
   if (ev.backend === 'hub' && !ev.hub_key) warn.push(S.state?.setup?.hub_linked ? 'Creating the gallery in the Hub (needs internet). Photos wait in the queue until it is ready.' : 'Gallery not connected: <a href="#/setup">Setup → Gallery</a> → connect the app to the Hub. Photos wait in the queue until then.');
   const ch = chans(ev), smsOk = ch.includes('sms') && ev.sms_ready && ev.client_mobile, mailOk = ch.includes('email') && ev.email_ready && ev.client_email;
@@ -544,6 +595,7 @@ function paintEvent() {
   }
   const how = smsOk && mailOk ? 'an SMS and an email' : smsOk ? 'an SMS' : mailOk ? 'an email' : '';
   $('#banner').innerHTML = warn.map((w) => `<div class="banner">${w}</div>`).join('') + (how && ev.status === 'live' ? `<p class="muted small" style="margin:10px 0 0">The client gets ${how} every hour when there are new photos.</p>` : '');
+  $('#misshide')?.addEventListener('click', async (e) => { e.preventDefault(); if (!await ask({ title: 'Hide the missing photos?', body: '<p>Only if they were deleted on the camera. If they come in later, they still enter as usual.</p>', ok: 'Hide' })) return; await act(`/api/events/${S.slug}/missing-hide`, {}); refreshEvent(); });
 }
 
 async function refreshEvent() { if (S.route !== 'event') return; try { S.ev = await api(`/api/events/${S.slug}`); paintEvent(); } catch {} }
@@ -663,7 +715,8 @@ const editableFolder = () => S.folder === 'review' || S.folder === 'rejected';
 // the photo itself is treated again from the camera original half a second after the last change.
 // V2.3: two groups like Lightroom's Develop panel (simplified)
 const GROUPS = [['Light', [['exposure', 'Exposure'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['whites', 'Whites'], ['blacks', 'Blacks']]],
-  ['Color', [['temperature', 'Temperature'], ['tint', 'Tint'], ['vibrance', 'Vibrance'], ['saturation', 'Saturation']]]];
+  ['Color', [['temperature', 'Temperature'], ['tint', 'Tint'], ['vibrance', 'Vibrance'], ['saturation', 'Saturation']]],
+  ['Detail', [['clarity', 'Clarity'], ['sharpness', 'Sharpness']]]];  // V2.5
 const SL = GROUPS.flatMap(([, g]) => g);
 const TRACK = { temperature: 'linear-gradient(90deg, #3b82f6, #9ca3af 50%, #facc15)', tint: 'linear-gradient(90deg, #22c55e, #9ca3af 50%, #d946ef)' };
 const Q = { name: null, adj: null, saved: null, preset: '', open: true, timer: null, pending: null, pvTimer: null, sliders: null, presets: [], clip: null };
@@ -694,11 +747,13 @@ function paintPresets() {
   const list = $('#q-plist'); if (list) list.innerHTML = presetList();
   wireChips();
 }
-const presetChips = () => Q.presets.map((p) => `<button class="pchip ${onPhoto(p) ? 'on' : ''}" data-pid="${esc(p.id)}" title="Apply to this photo (${p.key})"><kbd>${p.key}</kbd>${esc(p.name)}</button>`).join('')
-  || '<span class="small muted">No presets yet: adjust a photo and save it as a preset (E).</span>';
+// V2.5: one dropdown instead of a row of chips (keys 1–9 still work)
+const presetChips = () => Q.presets.length
+  ? `<select id="q-psel" title="Apply a preset to this photo (keys 1–9)"><option value="">${Q.name && Q.adj && !sameAdj(Q.adj, zeroAdj()) && !Q.presets.some(onPhoto) ? 'Custom (no preset)' : 'None — choose a preset…'}</option>${Q.presets.map((p) => `<option value="${esc(p.id)}" ${onPhoto(p) ? 'selected' : ''}>${p.key} · ${esc(p.name)}</option>`).join('')}</select>`
+  : '<span class="small muted">None yet: adjust a photo, then + Save.</span>';
 const presetList = () => Q.presets.length ? Q.presets.map((p) => `<div class="row"><span><kbd>${p.key}</kbd> ${esc(p.name)} <span class="muted">· ${SL.filter(([k]) => +p.adjust[k]).map(([k, n]) => `${n} ${fmtAdj(k, p.adjust[k])}`).join(', ') || 'no change'}</span></span><button class="xbtn" data-del="${esc(p.id)}" title="Delete preset">✕</button></div>`).join('') : '<span class="small muted">No presets yet.</span>';
 function wireChips() {
-  document.querySelectorAll('#q-chips [data-pid]').forEach((b) => (b.onclick = () => usePreset(Q.presets.find((p) => p.id === b.dataset.pid))));
+  const sel = $('#q-psel'); if (sel) sel.onchange = () => { const p = Q.presets.find((x) => x.id === sel.value); if (p) usePreset(p); sel.blur(); };
   document.querySelectorAll('#q-plist [data-del]').forEach((b) => (b.onclick = async () => {
     const p = Q.presets.find((x) => x.id === b.dataset.del); if (!p || !await ask({ title: 'Delete this preset?', body: `<p>“${esc(p.name)}” (key ${p.key}). Photos already adjusted with it keep their adjustment.</p>`, ok: 'Delete', danger: true })) return;
     const d = await act(`/api/adjust/presets/${p.id}/delete`, {}); if (d) { Q.presets = d.presets; paintPresets(); }
@@ -725,10 +780,9 @@ function paintPreview(force) {
     <div class="row"><button class="btn" id="ba" title="Camera original, no adjustment and no Look (hold B to peek)">Before / After</button><span class="small muted" style="flex:1">Hold <kbd>B</kbd> to peek.</span>${keysHelp()}</div>
     ${ed ? `<div class="qf">
       <div class="row"><button class="btn" id="q-auto" title="A balanced, natural exposure (fills the sliders)">✨ Auto</button><button class="btn" id="q-reset" title="Back to the photo as shot">Reset</button><button class="btn" id="q-copy" title="Copy these settings (C)">Copy</button><button class="btn" id="q-paste" title="Paste the copied settings on this photo (V)" ${Q.clip ? '' : 'disabled'}>Paste</button><span class="small muted" id="q-state" style="margin-left:auto"></span></div>
-      <div class="row" style="justify-content:space-between"><span class="small muted">Presets <span id="q-active"></span></span><button type="button" class="btn small" id="q-saveas">+ Save current as preset</button></div>
-      <div class="chips" id="q-chips"></div>
+      <div class="row presetrow"><span class="small muted">Preset</span><span id="q-chips" style="flex:1;display:flex"></span><button type="button" class="btn small" id="q-saveas" title="Save these sliders as a preset">+ Save</button><span id="q-active" hidden></span></div>
       <div id="q-panel" ${Q.open ? '' : 'hidden'}>
-        ${GROUPS.map(([g, list]) => `<div class="grp">${g}</div><div style="display:grid;gap:4px">${list.map(([k, n]) => `<div class="sl" title="Arrows: 1 step · Shift+arrows: 10 · double-click: back to 0"><span data-reset="${k}">${n}</span><input type="range" data-k="${k}" min="-100" max="100" step="1" value="0"><input class="num" type="text" inputmode="decimal" data-n="${k}" value="0" title="${k === 'exposure' ? 'Type the EV, e.g. +0.3' : 'Type a value, -100 to +100'}"></div>`).join('')}</div>`).join('')}
+        ${GROUPS.map(([g, list]) => `<div class="grp">${g}</div><div style="display:grid;gap:4px">${list.map(([k, n]) => `<div class="sl" title="Arrows: 1 step · Shift+arrows: 10 · double-click: back to 0"><span data-reset="${k}">${n}</span><input type="range" data-k="${k}" min="${k === 'sharpness' ? 0 : -100}" max="100" step="1" value="0"><input class="num" type="text" inputmode="decimal" data-n="${k}" value="0" title="${k === 'exposure' ? 'Type the EV, e.g. +0.3' : 'Type a value, -100 to +100'}"></div>`).join('')}</div>`).join('')}
         <details style="margin-top:10px"><summary class="small muted" style="cursor:pointer">Manage presets</summary><div class="plist" id="q-plist" style="margin-top:6px"></div></details>
       </div>
     </div>` : ''}
@@ -805,7 +859,7 @@ function paintSliders() {
   }
   const st = $('#q-state'); if (st) st.textContent = sameAdj(Q.adj, zeroAdj()) ? 'As shot' : Q.preset ? `Preset: ${Q.preset}` : 'Adjusted';
   const ac = $('#q-active'); if (ac) ac.innerHTML = Q.preset && !sameAdj(Q.adj, zeroAdj()) ? `· active: <b class="soft">${esc(Q.preset)}</b>` : '';
-  document.querySelectorAll('#q-chips [data-pid]').forEach((b) => { const p = Q.presets.find((x) => x.id === b.dataset.pid); b.classList.toggle('on', !!p && onPhoto(p)); });
+  if ($('#q-psel')) paintPresets();
 }
 function togglePanel() { Q.open = !Q.open; const pn = $('#q-panel'); if (pn) pn.hidden = !Q.open; }
 function livePreview() {
@@ -965,13 +1019,13 @@ async function act(path, body) { try { return await api(path, body); } catch (e)
 async function sendMsg(kind) {
   const what = kind === 'start' ? 'the gallery link' : 'an update with the new photos';
   const ev = S.ev, ch = chans(ev);
-  const to = ch.map((c) => c === 'sms' ? (ev.client_mobile ? `SMS to ${fmtPhone(ev.client_mobile)}` : '') : (ev.client_email ? `email to ${ev.client_email}` : '')).filter(Boolean);
+  const to = ch.map((c) => c === 'sms' ? (ev.client_mobiles?.length ? `SMS to ${ev.client_mobiles.map(fmtPhone).join(', ')}` : '') : (ev.client_emails?.length ? `email to ${ev.client_emails.join(', ')}` : '')).filter(Boolean);
   if (!to.length || (ch.includes('email') && !ev.client_email)) { toast(`Add the client ${ch.includes('email') ? 'email' : 'mobile'} first (Edit).`, 4000); return; }
   if (!await ask({ title: kind === 'start' ? 'Send gallery link?' : 'Send update now?', body: `<p>${esc(to.join(' and '))}</p>`, ok: 'Send' })) return;
   const r = await act(`/api/events/${S.slug}/notify`, { kind });
   if (!r) { loadSms(); return; }
   if (!r.sent) { toast('No new photos in the gallery since the last message.'); return; }
-  const by = r.channels.map((c) => (c === 'sms' ? 'SMS' : 'email')).join(' + ');
+  const by = r.channels.map((c) => (c === 'sms' ? 'SMS' : 'email')).join(' + ') + (r.to?.length > 1 ? ` to ${r.to.length} people` : '');
   toast((kind === 'start' ? `Gallery link sent by ${by} ✓` : `Update sent by ${by} ✓ (${r.count} new)`) + (r.errors?.length ? ` · ${r.errors.join(' · ')}` : ''), r.errors?.length ? 6000 : 3500);
   paintSms(r.log); refreshEvent();
 }
@@ -1098,7 +1152,7 @@ async function deleteLook(look) {
 // ── setup (first use) ─────────────────────────────────────────
 const CAMERAS = {
   'A7 IV': { menu: 'Menu → Network → Transfer/Remote → FTP Transfer Func.', tips: ['FTP Transfer Func.: On · Auto FTP Transfer: On', 'Secure Protocol: Off · Passive Mode: On', 'Directory: Root', 'RAW+J Trans. Target: JPEG Only (if you shoot RAW & JPEG)'] },
-  'A7 III': { menu: 'Menu → Network → FTP Transfer Func. → Server Setting', tips: ['Firmware 4.00 or newer', 'Wi-Fi: 2.4 GHz only (the travel router must have a 2.4 GHz network)', 'Secure Protocol: Off · Passive Mode: On', 'Record RAW & JPEG, with RAW+J Trans. Target = JPEG Only', 'Automatic Transfer: On · FTP Power Save: Off'] },
+  'A7 III': { menu: 'Menu → Network → FTP Transfer Func. → Server Setting', tips: ['Firmware 4.00 or newer', 'Wi-Fi: 2.4 GHz only (the travel router must have a 2.4 GHz network)', 'Secure Protocol: Off · Passive Mode: On', 'Record RAW & JPEG, with RAW+J Trans. Target = JPEG Only', 'Automatic Transfer: On · FTP Power Save: Off', 'If the camera also sends videos, the photos behind a video wait for it: the app ignores videos'] },
 };
 let camTab = 'A7 IV';
 async function renderSetup() {

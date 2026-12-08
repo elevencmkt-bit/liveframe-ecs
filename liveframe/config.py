@@ -44,6 +44,10 @@ class Event:
     notice_template: str = DEFAULT_NOTICE
     client_email: str = ""          # V2.2.3: client's email for the same notices (sent by the Hub)
     notice_channel: str = "sms"     # how the client gets the notices: sms | email | both
+    # V2.5: more than one person can get the gallery link and the notices (client_mobile / client_email
+    # stay the first of each, for old screens and the CLI)
+    client_mobiles: list = field(default_factory=list)
+    client_emails: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
 
     # folders -----------------------------------------------------------
@@ -129,6 +133,12 @@ def load_event(config_file: str | Path) -> Event:
         notice_channel=ntf.get("channel") if ntf.get("channel") in CHANNELS else "sms",
         extra=raw,
     )
+    mobiles = normalize_list(ntf.get("client_mobiles"), normalize_mobile)
+    emails = normalize_list(ntf.get("client_emails"), normalize_email)
+    event.client_mobiles = mobiles or ([event.client_mobile] if event.client_mobile else [])
+    event.client_emails = emails or ([event.client_email] if event.client_email else [])
+    event.client_mobile = event.client_mobiles[0] if event.client_mobiles else ""
+    event.client_email = event.client_emails[0] if event.client_emails else ""
     validate(event)
     return event
 
@@ -149,6 +159,28 @@ def normalize_email(value: str) -> str:
     """Trimmed email, or '' when empty or not an email address."""
     v = str(value or "").strip()
     return v if len(v) <= 200 and EMAIL_RE.fullmatch(v) else ""
+
+
+MAX_RECIPIENTS = 10
+
+
+def split_list(value) -> list[str]:
+    """A list, or one text with several entries (commas, semicolons or new lines) → the entries."""
+    if isinstance(value, (list, tuple)):
+        items = [str(v) for v in value]
+    else:
+        items = re.split(r"[,;\n]+", str(value or ""))
+    return [i.strip() for i in items if i and i.strip()]
+
+
+def normalize_list(value, norm) -> list[str]:
+    """Valid, normalized and without repeats (first one kept), in the order given."""
+    out = []
+    for item in split_list(value):
+        v = norm(item)
+        if v and v.lower() not in {o.lower() for o in out}:
+            out.append(v)
+    return out[:MAX_RECIPIENTS]
 
 
 def _notice_template(value: str | None) -> str:

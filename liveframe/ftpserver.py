@@ -56,12 +56,13 @@ class CameraFTP:
     """pyftpdlib server in a background thread; writes to `inbox`."""
 
     def __init__(self, inbox: Path, port: int = 2121, host: str = "0.0.0.0",
-                 passive_ports: range = range(60000, 60100), on_file=None):
+                 passive_ports: range = range(60000, 60100), on_file=None, on_partial=None):
         self.inbox = inbox
         self.port = port
         self.host = host
         self.passive_ports = passive_ports
         self.on_file = on_file
+        self.on_partial = on_partial  # V2.5: a file the camera couldn't finish (the screen lists it as missing)
         self.status = CameraStatus()
         self._server = None
         self._thread: threading.Thread | None = None
@@ -75,7 +76,7 @@ class CameraFTP:
         auth = DummyAuthorizer()
         # e = change dir, l = list, w = store, m = mkdir (cameras create dated folders); no delete/rename.
         auth.add_user(FTP_USER, ftp_password(), str(self.inbox), perm="elwm")
-        status, on_file = self.status, self.on_file
+        status, on_file, server = self.status, self.on_file, self
 
         class Handler(FTPHandler):
             def on_login(self, username):
@@ -110,8 +111,15 @@ class CameraFTP:
                     on_file(Path(file))
 
             def on_incomplete_file_received(self, file):
-                # connection dropped mid-file: drop the partial; the camera resends it
+                # Connection dropped mid-file: drop the partial. The A7 III (firmware 4.x) does NOT send it
+                # again by itself (it marks it as failed), so the app keeps its name to show it as missing.
                 Path(file).unlink(missing_ok=True)
+                log.warning("camera transfer of %s was cut off (not received)", Path(file).name)
+                if server.on_partial:
+                    try:
+                        server.on_partial(Path(file))
+                    except Exception:  # never break the FTP session over the list
+                        log.exception("could not record the cut-off file")
 
         Handler.authorizer = auth
         Handler.passive_ports = self.passive_ports

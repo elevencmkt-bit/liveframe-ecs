@@ -21,6 +21,7 @@ from . import secrets
 from .config import Event
 
 TIMEOUT = 25
+UPLOAD_TIMEOUT = 90  # V2.5: a 1–2 MB photo on a slow phone connection needs more than 25 s without data
 
 
 class HubError(RuntimeError):
@@ -43,17 +44,17 @@ STUDIO_KEY_RE = r"lfs_[A-Za-z0-9_-]{20,80}"
 
 
 def _call(event: Event, method: str, path: str, body: bytes | None = None,
-          headers: dict | None = None, key: str | None = None) -> dict:
-    return _request(event.hub_url, key or _key(event), method, path, body, headers)
+          headers: dict | None = None, key: str | None = None, timeout: float = TIMEOUT) -> dict:
+    return _request(event.hub_url, key or _key(event), method, path, body, headers, timeout)
 
 
 def _request(hub_url: str, key: str, method: str, path: str, body: bytes | None = None,
-             headers: dict | None = None) -> dict:
+             headers: dict | None = None, timeout: float = TIMEOUT) -> dict:
     req = urllib.request.Request(hub_url.rstrip("/") + path, data=body, method=method,
                                  headers={"authorization": f"Bearer {key}",
                                           "user-agent": "LiveFrame-ECS", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as exc:
         try:
@@ -73,7 +74,7 @@ def gallery_info(event: Event, key: str | None = None) -> dict:
 def upload_photo(event: Event, file: Path) -> dict:
     return _call(event, "POST", "/api/liveframe/photo", body=file.read_bytes(),
                  headers={"content-type": "image/jpeg",
-                          "x-file-name": urllib.parse.quote(file.name)})
+                          "x-file-name": urllib.parse.quote(file.name)}, timeout=UPLOAD_TIMEOUT)
 
 
 def studio_linked() -> bool:

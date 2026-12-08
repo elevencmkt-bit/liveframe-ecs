@@ -29,7 +29,8 @@ class TestAdjustMath(unittest.TestCase):
     def test_clean_clamps_and_ignores_junk(self):
         c = adjust.clean({"exposure": 9, "contrast": -400, "shadows": "abc", "nope": 5, "saturation": float("nan")})
         self.assertEqual(c, {"exposure": 2.0, "contrast": -100, "highlights": 0, "shadows": 0, "whites": 0,
-                             "blacks": 0, "temperature": 0, "tint": 0, "vibrance": 0, "saturation": 0})  # V2.3
+                             "blacks": 0, "temperature": 0, "tint": 0, "vibrance": 0, "saturation": 0,
+                             "clarity": 0, "sharpness": 0})  # V2.3 + V2.5 Detail
 
     def test_sliders_move_the_picture_the_right_way(self):
         base = mean(self.img)
