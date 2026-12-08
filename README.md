@@ -20,6 +20,8 @@ Versão do app depois do evento Ferrari (no Hub: "LiveFrame V2.3 · ajustes"; o 
    - Editor pronto: avaliado e descartado (os prontos tratam só a prévia no navegador, não usam o Look e têm licença paga).
 6. **Presets num dropdown.** No painel da foto: *Preset* [lista] *+ Save*. A lista mostra "1 · Dark booth"…; escolher aplica na foto aberta; teclas 1–9 continuam. *Manage presets* (apagar) segue embaixo dos sliders.
 
+7. **Textos da tela sem termo técnico (volta da conferência).** Evento antigo, de antes dos Looks: *"This event keeps the look it was created with"* (antes aparecia o nome do .cube e da assinatura). Look sem os arquivos no Mac: *"Not ready yet"* (antes *"file missing"*); no Mac do Levi os Looks ECS Clean e ECS Neutral têm os arquivos e aparecem normais. O "file missing" dos prints anteriores era só do ambiente de print, sem os arquivos de assinatura.
+
 Rotas novas: `POST /api/events/<e>/missing-hide`; `POST /api/events/<e>/notify` aceita `{"kind": "start", "to": [...]}`; `GET /api/state` traz `upload` (`queue`, `per_photo`, `kbps`, `eta`, `state`); o resumo do evento traz `missing`, `client_mobiles`, `client_emails`.
 
 ## V2.4 · LiveTake: vídeo curto ao vivo, até 30 s (04/12/2026)

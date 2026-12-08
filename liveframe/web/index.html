@@ -420,8 +420,8 @@ async function eventForm(ev) {
       <label><span>Event name</span><input type="text" name="name" required value="${esc(ev?.name || '')}" placeholder="Orlando Expo 2027"></label>
       <label><span>Client</span><input type="text" name="client" value="${esc(ev?.client || '')}" placeholder="Booth / brand"></label>
       <div class="full"><span class="small muted" style="display:block;margin-bottom:6px">Look</span>
-        ${looks.length ? `<div class="pick">${looks.map((l) => `<label title="${l.missing.length ? 'Missing: ' + esc(l.missing.join(', ')) : ''}" style="${l.missing.length ? 'opacity:.45' : ''}"><input type="radio" name="look" value="${esc(l.slug)}" ${l.slug === curLook ? 'checked' : ''} ${l.missing.length ? 'disabled' : ''}>${l.missing.length ? '<div class="empty" style="padding:22px 4px;font-size:11.5px">file missing</div>' : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}<b>${esc(l.name)}</b></label>`).join('')}</div>` : ''}
-        ${ev && !ev.look && ev.lut ? `<p class="muted small">This event uses ${esc(ev.lut)} / ${esc(ev.signature || 'no signature')} (from before Looks). Pick a Look to change it, or leave it as is.</p>` : ''}
+        ${looks.length ? `<div class="pick">${looks.map((l) => `<label title="${l.missing.length ? 'Not ready yet: finish it in the Looks tab' : ''}" style="${l.missing.length ? 'opacity:.45' : ''}"><input type="radio" name="look" value="${esc(l.slug)}" ${l.slug === curLook ? 'checked' : ''} ${l.missing.length ? 'disabled' : ''}>${l.missing.length ? '<div class="empty" style="padding:22px 4px;font-size:11.5px">Not ready yet</div>' : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}<b>${esc(l.name)}</b></label>`).join('')}</div>` : ''}
+        ${ev && !ev.look && ev.lut ? `<p class="muted small">This event keeps the look it was created with. Pick a Look to change it, or leave it as is.</p>` : ''}
         ${ev?.look_removed ? `<p class="muted small">Look removed: this event used “${esc(ev.look_name)}”, which was deleted. Its photos keep the treatment they had. Pick a Look to change it, or leave it as is.</p>` : ''}
         ${!ready.length && !ev ? `<p class="err small">There’s no Look yet. Create one before the event. <button type="button" class="btn small" id="mklook">+ New Look</button></p>` : ''}
         ${!ready.length && ev ? `<p class="err small">No Look ready yet. <a href="#/looks" id="tolooks">Create one in Looks</a>.</p>` : ''}
@@ -1037,7 +1037,7 @@ async function renderLooks() {
     <div class="row"><h1>Looks</h1><span class="muted small">Color (LUT, optional) + signature (optional) + size, ready to pick in each event.</span><button class="btn primary" id="newlook" style="margin-left:auto">+ New Look</button></div>
     <div class="looks">${looks.map((l) => `
       <div class="card look">
-        ${l.missing.length ? `<div class="empty" style="padding:30px 10px">Missing: ${esc(l.missing.join(', '))}<br><span class="small">Edit and drop the file.</span></div>` : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}
+        ${l.missing.length ? `<div class="empty" style="padding:30px 10px">Not ready yet<br><span class="small">Edit and add: ${esc(l.missing.join(', '))}</span></div>` : `<img src="/look-thumb/${esc(l.slug)}" alt="">`}
         <div class="row" style="margin-top:8px;flex-wrap:nowrap"><div style="min-width:0"><b>${esc(l.name)}</b><div class="muted small">${esc(l.color_label || '')} · ${esc(l.style_label)} · ${l.long_edge}px</div></div><button class="btn" data-edit="${esc(l.slug)}" style="margin-left:auto">Edit</button><button class="btn" data-del="${esc(l.slug)}">Delete</button></div>
       </div>`).join('')}</div>
     ${looks.length ? '' : `<div class="empty" style="margin-top:16px">No Looks yet. Create one before the next event.</div>`}`;
@@ -1119,7 +1119,7 @@ async function deleteLook(look) {
   const dlg = $('#dlg'); dlg.classList.remove('wide');
   let u;
   try { u = await api(`/api/looks/${look.slug}/usage`); } catch (e) { toast(e.message); return; }
-  const thumb = look.missing?.length ? `<div class="empty" style="padding:22px 8px;width:150px">file missing</div>` : `<img src="/look-thumb/${esc(look.slug)}" alt="" style="width:150px;aspect-ratio:3/2;object-fit:cover;border-radius:8px;background:#000;display:block">`;
+  const thumb = look.missing?.length ? `<div class="empty" style="padding:22px 8px;width:150px">Not ready yet</div>` : `<img src="/look-thumb/${esc(look.slug)}" alt="" style="width:150px;aspect-ratio:3/2;object-fit:cover;border-radius:8px;background:#000;display:block">`;
   const head = `<div class="row" style="align-items:center;flex-wrap:nowrap;margin-bottom:12px">${thumb}<div><b style="font-size:16px">${esc(u.name)}</b><div class="muted small">${esc(look.style_label || '')}${look.long_edge ? ' · ' + look.long_edge + 'px' : ''}</div></div></div>`;
   if (u.open.length) {
     dlg.innerHTML = `
