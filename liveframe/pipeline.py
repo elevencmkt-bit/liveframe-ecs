@@ -82,9 +82,11 @@ def ingest(event: Event, ledger: Ledger, stats: Stats, settle: float = 2.0) -> N
         ext = src.suffix.lower()
         try:
             if ext in VIDEO_EXT:
-                sha = sha1_of(src)
-                if not ledger.get(sha):
-                    ledger.add(sha, src.name, src.name, "video")
+                # V2.5: LiveFrame is photo only. A video is set aside at once, without reading it (a 4K clip
+                # is GBs: hashing it held up every photo behind it), and never counts as a failure.
+                key = f"video:{src.name}:{src.stat().st_size}"
+                if not ledger.get(key):
+                    ledger.add(key, src.name, None, "video")
                     stats.videos += 1
                 _move(src, event.video)
                 continue
@@ -179,26 +181,35 @@ def approve(event: Event, names: list[str] | None = None) -> int:
     return moved
 
 
-def upload(event: Event, ledger: Ledger, stats: Stats) -> None:
+def upload(event: Event, ledger: Ledger, stats: Stats, on_sent=None, stop=None) -> None:
+    """Sends the queue in order. on_sent(name, bytes, seconds) after each photo (V2.5: the screen shows the
+    upload speed); stop() → True ends the round between two photos."""
     for sha, name, attempts in ledger.due_for_upload():
+        if stop is not None and stop():
+            break
         f = event.ready / name
         if not f.exists():
             if (event.sent / name).exists():  # crashed after the move
                 ledger.mark_sent(sha)
             continue
+        size, t0 = f.stat().st_size, time.time()
         try:
             publish(f, event)
         except PublishError as exc:
             ledger.mark_retry(sha, attempts, str(exc))
             stats.retrying += 1
+            stats.errors.append(str(exc))
             log.warning("publish failed (%s), will retry: %s", name, exc)
             # Offline or gallery down: stop here instead of waiting on every queued file.
             # The rest stays due and goes out in order on the next cycle.
             break
+        took = time.time() - t0
         os.replace(f, event.sent / name)
         ledger.mark_sent(sha)
         stats.sent += 1
-        log.info("sent %s", name)
+        log.info("sent %s (%d KB in %.1f s)", name, size // 1024, took)
+        if on_sent is not None:
+            on_sent(name, size, took)
 
 
 def run_once(event: Event, settle: float = 2.0) -> Stats:

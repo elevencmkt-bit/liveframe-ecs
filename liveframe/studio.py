@@ -37,8 +37,10 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from . import __version__, adjust, hub, notify, pipeline, secrets, sms
-from .config import CHANNELS, DEFAULT_HUB_URL, ConfigError, Event, load_event, normalize_email, normalize_mobile
+from .config import (CHANNELS, DEFAULT_HUB_URL, MAX_RECIPIENTS, ConfigError, Event, load_event, normalize_email,
+                     normalize_list, normalize_mobile, split_list)
 from .looks import LookError, Looks
+from .lut import apply_lut
 from .state import Ledger, sha1_of
 from .treat import render, treat_photo
 
@@ -61,6 +63,8 @@ GALLERY_RETRY = 60.0       # a gallery the Hub could not create yet (offline) is
 UNDO_HOLD = 5.0            # an approved photo waits this long before it goes to the gallery (Z undoes it)
 PREVIEW_EDGE = 1400        # live preview of the quick fix (the saved photo uses the event's size)
 NAME_RE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,150}"
+SEQ_RE = re.compile(r"^([A-Za-z_]{1,5})(\d{4,6})(?=$|[^0-9])")  # camera file number: DSC01234, _DSC1234, IMG_0042
+MAX_GAP = 999              # a bigger jump in the numbers is a new card / counter, not missing photos
 
 
 class StudioError(ValueError):
@@ -128,6 +132,8 @@ def _toml_value(v) -> str:
         return "true" if v else "false"
     if isinstance(v, (int, float)):
         return str(v)
+    if isinstance(v, (list, tuple)):  # V2.5: a list of strings (recipients) is a valid TOML array as JSON
+        return json.dumps([str(x) for x in v], ensure_ascii=False)
     return json.dumps(str(v), ensure_ascii=False)  # JSON strings are valid TOML basic strings
 
 
@@ -135,7 +141,7 @@ def write_toml(path: Path, sections: dict[str, dict]) -> None:
     lines = ["# LiveFrame ECS event (written by the app). No passwords or keys here."]
     for name, values in sections.items():
         lines.append(f"\n[{name}]")
-        lines += [f"{k} = {_toml_value(v)}" for k, v in values.items() if v is not None and v != ""]
+        lines += [f"{k} = {_toml_value(v)}" for k, v in values.items() if v is not None and v != "" and v != []]
     tmp = path.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.replace(tmp, path)
@@ -145,6 +151,46 @@ def write_toml(path: Path, sections: dict[str, dict]) -> None:
 class Net:
     online: bool = False
     checked: float = 0.0
+
+
+class Uplink:
+    """V2.5: what the screen shows about Mac → gallery: photos waiting, speed and time per photo, so the
+    operator sees when the internet is the problem (the camera → Mac side doesn't need internet)."""
+    WINDOW = 180.0   # speed over the last 3 minutes of uploads
+    SLOW = 8.0       # seconds per photo above which the connection counts as slow
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.recent: list[tuple[float, int, float]] = []  # (when, bytes, seconds) of each photo sent
+        self.queue = 0
+        self.busy = False
+        self.last_ok = 0.0
+        self.last_error = ""
+        self.last_error_at = 0.0
+
+    def record(self, name: str, size: int, took: float) -> None:
+        now = time.time()
+        with self.lock:
+            self.recent = [r for r in self.recent if now - r[0] < self.WINDOW][-60:] + [(now, size, max(took, 0.01))]
+            self.last_ok = now
+
+    def fail(self, error: str) -> None:
+        with self.lock:
+            self.last_error, self.last_error_at = str(error)[:200], time.time()
+
+    def as_dict(self, online: bool) -> dict:
+        now = time.time()
+        with self.lock:
+            recent = [r for r in self.recent if now - r[0] < self.WINDOW]
+        per_photo = sum(r[2] for r in recent) / len(recent) if recent else 0.0
+        kbps = (sum(r[1] for r in recent) / 1024) / (sum(r[2] for r in recent) or 1) if recent else 0.0
+        failing = self.last_error_at > self.last_ok and now - self.last_error_at < 300
+        state = ("offline" if not online else "failing" if failing and self.queue else
+                 "slow" if per_photo > self.SLOW else "ok")
+        return {"queue": self.queue, "busy": self.busy, "per_photo": round(per_photo, 1),
+                "kbps": round(kbps), "eta": round(per_photo * self.queue) if per_photo else 0,
+                "last_ok": self.last_ok, "state": state,
+                "error": self.last_error if failing else ""}
 
 
 class Studio:
@@ -160,6 +206,8 @@ class Studio:
         self._auto_try: dict[str, float] = {}
         self._gallery_try: dict[str, float] = {}
         self.net = Net()
+        self.uplink = Uplink()          # V2.5: upload queue and speed for the screen
+        self._sender: threading.Thread | None = None
         self.camera = None              # ftpserver.CameraStatus when the FTP server runs
         self._seen: dict[str, tuple[int, float]] = {}  # V2.3: incoming file → (size, first seen) to know it's done
         self._stop = threading.Event()
@@ -266,12 +314,110 @@ class Studio:
             out["queue"] += n
         return out
 
+    # V2.5: photos that didn't arrive ------------------------------------------
+    def note_interrupted(self, path: Path) -> None:
+        """FTP: the camera's transfer of this file was cut off. Kept in the live event's ledger."""
+        ev = self.active_event()
+        if ev is None:
+            return
+        ev.ensure_dirs()
+        led = Ledger(ev.state_db)
+        try:
+            led.add_interrupted(Path(path).name)
+        finally:
+            led.close()
+
+    def _hidden_file(self, ev: Event) -> Path:
+        return ev.root / "missing_hidden.json"
+
+    def missing(self, ev: Event, names: list[str] | None = None, every: bool = False) -> dict:
+        """Camera photos that never arrived, from the gaps in the file numbers (DSC00123 … DSC00242) plus the
+        transfers the camera started and couldn't finish. The camera sends in order, so a gap is a photo
+        it skipped (Wi-Fi lost, a video started). Photos deleted on the camera also leave a gap: the
+        operator hides those (hide_missing)."""
+        if names is None:
+            names = []
+            if ev.state_db.exists():
+                led = Ledger(ev.state_db)
+                try:
+                    names = led.source_names()
+                    cut = led.interrupted()
+                finally:
+                    led.close()
+            else:
+                cut = []
+            # originals/ also holds a photo the camera sent twice (same content: no new row in the ledger)
+            for folder in [ev.incoming, ev.skipped, ev.originals] + (
+                    [self.inbox] if self.settings().get("active") == ev.slug else []):
+                if folder.is_dir():
+                    names += [p.name for p in folder.rglob("*") if p.is_file() and not p.name.startswith(".")]
+        else:
+            cut = []
+        seen: dict[tuple[str, int], set[int]] = {}
+        have_stems = set()
+        photo_ext = pipeline.PHOTO_EXT | RAW_EXT  # videos have their own numbers (C0001.MP4) and don't matter here
+        for n in names:
+            m = SEQ_RE.match(Path(n).name)
+            if m and Path(n).suffix.lower() in photo_ext:
+                seen.setdefault((m.group(1), len(m.group(2))), set()).add(int(m.group(2)))
+                have_stems.add(m.group(1) + m.group(2))
+        try:
+            hidden = set(json.loads(self._hidden_file(ev).read_text(encoding="utf-8")).get("hidden", []))
+        except (FileNotFoundError, ValueError, AttributeError):
+            hidden = set()
+        lost: dict[tuple[str, int], set[int]] = {}
+        for (prefix, width), nums in seen.items():
+            order = sorted(nums)
+            for lo, hi in zip(order, order[1:]):
+                if 1 < hi - lo <= MAX_GAP + 1:
+                    lost.setdefault((prefix, width), set()).update(range(lo + 1, hi))
+        for n in cut:  # cut off and never sent again (also after the last photo that arrived)
+            m = SEQ_RE.match(n)
+            if m and Path(n).suffix.lower() in photo_ext and m.group(1) + m.group(2) not in have_stems:
+                lost.setdefault((m.group(1), len(m.group(2))), set()).add(int(m.group(2)))
+        ranges, total = [], 0
+        for (prefix, width), nums in sorted(lost.items()):
+            nums = sorted(x for x in nums if f"{prefix}{x:0{width}d}" not in hidden)
+            start = prev = None
+            for x in nums + [None]:
+                if x is not None and prev is not None and x == prev + 1:
+                    prev = x
+                    continue
+                if start is not None:
+                    ranges.append({"from": f"{prefix}{start:0{width}d}", "to": f"{prefix}{prev:0{width}d}",
+                                   "count": prev - start + 1})
+                    total += prev - start + 1
+                start = prev = x
+        if every:
+            return {"count": total, "ranges": ranges, "more_ranges": 0}
+        return {"count": total, "ranges": ranges[:20], "more_ranges": max(0, len(ranges) - 20)}
+
+    def hide_missing(self, slug: str) -> dict:
+        """The operator deleted these photos on the camera (or doesn't want them): stop listing them."""
+        ev = self.event(slug)
+        miss = self.missing(ev, every=True)
+        f = self._hidden_file(ev)
+        try:
+            hidden = set(json.loads(f.read_text(encoding="utf-8")).get("hidden", []))
+        except (FileNotFoundError, ValueError, AttributeError):
+            hidden = set()
+        for r in miss["ranges"]:
+            m1, m2 = SEQ_RE.match(r["from"]), SEQ_RE.match(r["to"])
+            prefix, width = m1.group(1), len(m1.group(2))
+            hidden.update(f"{prefix}{x:0{width}d}" for x in range(int(m1.group(2)), int(m2.group(2)) + 1))
+        ev.root.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(".missing_hidden.json.tmp")
+        tmp.write_text(json.dumps({"hidden": sorted(hidden)}), encoding="utf-8")
+        os.replace(tmp, f)
+        return {"hidden": miss["count"], "missing": self.missing(ev)}
+
     def summary(self, ev: Event) -> dict:
         app = ev.extra.get("app", {})
         return {"slug": ev.slug, "name": ev.name, "client": ev.client, "status": self.status_of(ev),
                 "created": app.get("created", 0), "backend": ev.publish_backend,
                 "gallery_link": ev.gallery_link, "client_mobile": ev.client_mobile,
                 "client_email": ev.client_email, "notice_channel": ev.notice_channel,
+                "client_mobiles": list(ev.client_mobiles), "client_emails": list(ev.client_emails),
                 "email_ready": self.email_ready(ev),
                 "target": ev.publish_target if ev.publish_backend != "hub" else "",
                 "curation": ev.curation, "long_edge": ev.long_edge,
@@ -282,7 +428,7 @@ class Studio:
                 "signature_portrait": ev.signature_portrait.name if ev.signature_portrait else "",
                 "signature_mode": ev.signature_mode, "sms_ready": sms.configured(),
                 "hub_key": ev.publish_backend == "hub" and secrets.has(hub.key_name(ev)),
-                "counters": self.counters(ev), **self.cover(ev)}
+                "counters": self.counters(ev), "missing": self.missing(ev), **self.cover(ev)}
 
     def events(self) -> list[dict]:
         out = []
@@ -425,18 +571,33 @@ class Studio:
                 raise StudioError("Output size must be a number of pixels.") from exc
             if not (kept and not raw_edge):  # V2.2.4: kept treatment keeps its size flag too
                 app["long_edge_custom"] = bool(raw_edge) and long_edge != look_edge
-            raw_mobile = str(data.get("client_mobile", data.get("client_whatsapp", ""))).strip()
-            mobile = normalize_mobile(raw_mobile)
-            if raw_mobile and not mobile:
-                raise StudioError("Client mobile: use the country code, e.g. +1 407 555 0123.")
+            # V2.5: one or more mobiles / emails (a list, or one text with commas / new lines)
+            if "client_mobiles" in data:
+                raw_mobiles = split_list(data.get("client_mobiles"))
+            else:  # as before V2.5: a form without the mobile field clears it
+                raw_mobiles = split_list(data.get("client_mobile", data.get("client_whatsapp", "")))
+            bad = [m for m in raw_mobiles if not normalize_mobile(m)]
+            if bad:
+                raise StudioError(f"Mobile {bad[0]}: use the country code, e.g. +1 407 555 0123.")
+            mobiles = normalize_list(raw_mobiles, normalize_mobile)
+            if len(raw_mobiles) > MAX_RECIPIENTS:
+                raise StudioError(f"Up to {MAX_RECIPIENTS} mobiles per event.")
             channel = str(data.get("notice_channel") or (old.notice_channel if old else "") or "sms")
             if channel not in CHANNELS:
                 raise StudioError("Unknown way to notify the client.")
-            raw_email = str(data.get("client_email", old.client_email if old else "")).strip()
-            email = normalize_email(raw_email)
-            if raw_email and not email:
-                raise StudioError("Client email: that doesn't look like an email address (name@example.com).")
-            if channel != "sms" and not email:
+            if "client_emails" in data:
+                raw_emails = split_list(data.get("client_emails"))
+            elif "client_email" in data:
+                raw_emails = split_list(data.get("client_email"))
+            else:
+                raw_emails = list(old.client_emails) if old else []
+            bad = [m for m in raw_emails if not normalize_email(m)]
+            if bad:
+                raise StudioError(f"Email {bad[0]}: that doesn't look like an email address (name@example.com).")
+            if len(raw_emails) > MAX_RECIPIENTS:
+                raise StudioError(f"Up to {MAX_RECIPIENTS} emails per event.")
+            emails = normalize_list(raw_emails, normalize_email)
+            if channel != "sms" and not emails:
                 raise StudioError("Add the client's email, or choose SMS to notify the client.")
             key = str(data.get("hub_key", "")).strip()
             if key and not re.fullmatch(r"lf_[A-Za-z0-9_-]{20,80}", key):
@@ -463,7 +624,8 @@ class Studio:
                 "publish": {"backend": backend, "hub_url": self.settings()["hub_url"], "hub_key_ref": slug,
                             "target": target if backend != "hub" else "",
                             "gallery_link": gallery_link},
-                "notice": {"client_mobile": mobile, "client_email": email, "channel": channel},
+                "notice": {"client_mobile": mobiles[0] if mobiles else "", "client_email": emails[0] if emails else "",
+                           "client_mobiles": mobiles, "client_emails": emails, "channel": channel},
                 "app": app,
             })
             try:
@@ -883,8 +1045,10 @@ class Studio:
     def auto_adjust(self, slug: str, name: str) -> dict:
         ev = self.event(slug)
         self._editable(ev, name)
+        lut = ev.lut
         with Image.open(self._small_original(ev, name)) as im:
-            return {"adjust": adjust.auto(im)}
+            # V2.5: measured with the event's Look, so Auto and the LUT never add up
+            return {"adjust": adjust.auto(im, look=(lambda x: apply_lut(x, lut)) if lut else None)}
 
     def adjust_preview(self, slug: str, name: str, values: dict) -> bytes:
         """The photo with these slider values, Look and signature, small and fast (not saved)."""
@@ -939,11 +1103,13 @@ class Studio:
     def _channels(self, ev: Event) -> list[str]:
         return ["sms", "email"] if ev.notice_channel == "both" else [ev.notice_channel or "sms"]
 
-    def send_sms(self, slug: str, kind: str = "update", auto: bool = False) -> dict:
+    def send_sms(self, slug: str, kind: str = "update", auto: bool = False, only: list | None = None) -> dict:
         """Client notice by the event's channel(s) (V2.2.3: SMS, email or both; name kept from V2.1).
         kind = start (gallery link, at the beginning) | update (+N new photos since the last notice).
-        Returns {"count", "message", "sent", "log", "channels"}; count 0 + sent False = nothing new to tell.
-        Sent when at least one channel went out; a channel that failed is in the log (and in "errors")."""
+        V2.5: goes to every mobile / email of the event; only = just these recipients (a number or email added
+        during the event gets the gallery link), and then the hourly clock is not touched.
+        Returns {"count", "message", "sent", "log", "channels", "to"}; count 0 + sent False = nothing new to tell.
+        Sent when at least one recipient got it; one that failed is in the log (and in "errors")."""
         if kind not in ("start", "update"):
             raise StudioError("unknown message")
         ev = self.event(slug)
@@ -960,12 +1126,20 @@ class Studio:
                               if ev.publish_backend == "hub" else
                               "Add the gallery link to send the client (Edit → Advanced).")
         channels = self._channels(ev)
-        if "sms" in channels and not ev.client_mobile:
+        if "sms" in channels and not ev.client_mobiles:
             if channels == ["sms"]:
                 raise StudioError("Add the client's mobile (Edit event) to send SMS.")
             channels.remove("sms")
-        if "email" in channels and not ev.client_email:
+        if "email" in channels and not ev.client_emails:
             raise StudioError("Add the client's email (Edit event) to send email.")
+        wanted = {str(x).strip().lower() for x in only} if only else None
+        if wanted is not None:
+            wanted |= {normalize_mobile(x) for x in only if normalize_mobile(x)}
+        targets = [(ch, to) for ch in channels
+                   for to in (ev.client_mobiles if ch == "sms" else ev.client_emails)
+                   if wanted is None or to.lower() in wanted]
+        if not targets:
+            raise StudioError("Nobody to send to: check the mobiles and emails of the event (Edit).")
         logf = ev.root / "sms.log"
         tag = kind + (" (auto)" if auto else "")
         led = Ledger(ev.state_db)
@@ -976,40 +1150,41 @@ class Studio:
                 n = notify.build(ev, led)
                 if n is None:
                     return {"count": 0, "message": "", "sent": False, "log": sms.read_log(logf, 20),
-                            "channels": []}
+                            "channels": [], "to": []}
                 count, msg = n.count, n.message
-            done, errors = [], []
-            for ch in channels:
+            done, errors, reached = [], [], []
+            for ch, to in targets:
                 try:
                     if ch == "sms":
-                        r = sms.send(ev.client_mobile, msg, self.settings().get("sms_from") or sms.STUDIO_NUMBER)
+                        r = sms.send(to, msg, self.settings().get("sms_from") or sms.STUDIO_NUMBER)
                         status = r["status"]
                     else:
-                        r = hub.send_email(ev, kind, ev.client_email, count)
+                        r = hub.send_email(ev, kind, to, count)
                         if not r.get("sent"):
                             raise hub.HubError(str(r.get("reason") or "the Hub could not send the email"))
                         status = "sent"
                 except (sms.SMSError, hub.HubError) as exc:
-                    to = ev.client_mobile if ch == "sms" else ev.client_email
                     sms.log_entry(logf, to, tag, "failed", str(exc), count, channel=ch)
-                    errors.append(f"{'SMS' if ch == 'sms' else 'Email'}: {exc}")
+                    errors.append(f"{'SMS' if ch == 'sms' else 'Email'} {to}: {exc}")
                     continue
-                sms.log_entry(logf, ev.client_mobile if ch == "sms" else ev.client_email, tag, status, "",
-                              count, channel=ch)
-                done.append(ch)
+                sms.log_entry(logf, to, tag, status, "", count, channel=ch)
+                if ch not in done:
+                    done.append(ch)
+                reached.append(to)
             if not done:
                 raise StudioError(" · ".join(errors) or "Nothing was sent.")
             # the gallery-link notice also starts the clock for the first hourly update
-            led.record_notice(count, msg)
+            if wanted is None:
+                led.record_notice(count, msg)
         finally:
             led.close()
         return {"count": count, "message": msg, "sent": True, "log": sms.read_log(logf, 20),
-                "channels": done, "errors": errors}
+                "channels": done, "errors": errors, "to": reached}
 
     def can_notify(self, ev: Event) -> bool:
         chans = self._channels(ev)
-        sms_ok = "sms" in chans and bool(ev.client_mobile) and sms.configured()
-        email_ok = "email" in chans and bool(ev.client_email) and self.email_ready(ev)
+        sms_ok = "sms" in chans and bool(ev.client_mobiles) and sms.configured()
+        email_ok = "email" in chans and bool(ev.client_emails) and self.email_ready(ev)
         return sms_ok or email_ok
 
     def auto_notify(self, ev: Event, now: float | None = None) -> dict | None:
@@ -1141,12 +1316,17 @@ class Studio:
         return self.net.online
 
     def tick(self, settle: float = SETTLE, route_settle: float = 10.0, online: bool | None = None) -> dict:
-        """One engine cycle: route camera files, treat, pick up decisions, then upload the queue."""
-        online = self.check_internet() if online is None else online
-        done = {"routed": 0, "treated": 0, "sent": 0}
+        """One full cycle (tests, CLI): the local part, then the internet part. The app runs them in two
+        threads (V2.5), so a slow upload never holds up the camera → Mac side."""
+        done = self.local_tick(settle, route_settle)
+        done.update(self.send_tick(online))
+        return done
+
+    def local_tick(self, settle: float = SETTLE, route_settle: float = 10.0) -> dict:
+        """Camera → Mac, no internet needed: route camera files, treat them, pick up Levi's decisions."""
+        done = {"routed": 0, "treated": 0}
         if self.camera is not None and self.camera.last_seen and not self.settings().get("camera_ok_at"):
             self.save_settings(camera_ok_at=int(self.camera.last_seen))  # Setup step 1 turns green
-        work: list[Event] = []
         with self.lock:
             ev = self.active_event()
             if ev is not None:
@@ -1178,33 +1358,59 @@ class Studio:
                     finally:
                         led.close()
                     done["treated"] += st.treated
-            # every event with something queued keeps uploading (also paused / closed ones)
-            for e in self.events():
-                c = e.get("counters", {})
-                if e["status"] in ("live", "paused", "closed") and c.get("queue"):
+        return done
+
+    def _queued(self) -> list[Event]:
+        """Events with photos on their way to the gallery (live, paused or closed), with their approvals
+        picked up (the live event's are picked up by local_tick)."""
+        out, total = [], 0
+        with self.lock:
+            active = self.settings()["active"]
+            for f in (self.home / "events").glob("*.toml"):
+                try:
+                    qe = load_event(f)
+                except (ConfigError, OSError, ValueError):
+                    continue
+                status = self.status_of(qe)
+                if status not in ("live", "paused", "closed"):
+                    continue
+                if qe.slug != active and qe.approved.is_dir() and qe.state_db.exists():
+                    led = Ledger(qe.state_db)
                     try:
-                        qe = self.event(e["slug"])
-                    except (StudioError, ConfigError):
-                        continue
-                    if qe.slug != (ev.slug if ev else None) and qe.approved.is_dir():
-                        led = Ledger(qe.state_db)
-                        try:
-                            pipeline.release(qe, led, pipeline.Stats(), self.undo_hold)
-                        finally:
-                            led.close()
-                    work.append(qe)
+                        pipeline.release(qe, led, pipeline.Stats(), self.undo_hold)
+                    finally:
+                        led.close()
+                n = self.counters(qe)["queue"]
+                if n:
+                    out.append(qe)
+                    total += n
+        self.uplink.queue = total
+        return out
+
+    def send_tick(self, online: bool | None = None) -> dict:
+        """The internet part: approved photos → gallery, galleries still to create, the hourly notice."""
+        online = self.check_internet() if online is None else online
+        done = {"sent": 0}
+        work = self._queued()
         if online:
             for qe in work:
                 led = Ledger(qe.state_db)
                 st = pipeline.Stats()
+                self.uplink.busy = True
                 try:
-                    pipeline.upload(qe, led, st)
+                    pipeline.upload(qe, led, st, on_sent=self.uplink.record, stop=self._stop.is_set)
                 finally:
+                    self.uplink.busy = False
                     led.close()
                 done["sent"] += st.sent
+                if st.retrying:
+                    self.uplink.fail(st.errors[-1] if st.errors else "")
                 if qe.publish_backend == "hub" and not qe.gallery_link and secrets.has(hub.key_name(qe)):
                     self.refresh_gallery(qe.slug)
+            if done["sent"]:
+                self._queued()  # the number on screen follows right away
             self._create_missing_galleries()
+            ev = self.active_event()
             if ev is not None:
                 try:
                     if self.auto_notify(self.event(ev.slug)):
@@ -1224,16 +1430,21 @@ class Studio:
                 self.ensure_gallery(e["slug"])
 
     def start(self, interval: float = 1.5) -> None:
-        def loop():
+        """Two loops (V2.5): camera → Mac (never waits on the internet) and Mac → gallery / SMS."""
+        def loop(fn, name):
             while not self._stop.is_set():
                 try:
-                    self.tick()
+                    fn()
                 except Exception:
-                    log.exception("engine cycle failed; trying again")
+                    log.exception("%s cycle failed; trying again", name)
                 self._stop.wait(interval)
 
-        self._thread = threading.Thread(target=loop, daemon=True, name="liveframe-engine")
+        self._thread = threading.Thread(target=loop, args=(self.local_tick, "engine"), daemon=True,
+                                        name="liveframe-engine")
         self._thread.start()
+        self._sender = threading.Thread(target=loop, args=(self.send_tick, "upload"), daemon=True,
+                                        name="liveframe-upload")
+        self._sender.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -1241,7 +1452,8 @@ class Studio:
     def state(self) -> dict:
         ev = self.active_event()
         cam = self.camera.as_dict() if self.camera else {"connected": False, "disabled": True}
-        return {"camera": cam, "online": self.net.online, "active": ev.slug if ev else "",
+        return {"camera": cam, "online": self.net.online, "upload": self.uplink.as_dict(self.net.online),
+                "active": ev.slug if ev else "",
                 "active_name": ev.name if ev else "", "setup": self.setup(),
                 "inbox_waiting": sum(1 for p in self.inbox.rglob("*") if p.is_file() and not p.name.startswith(".")),
                 "settings": self.settings(),

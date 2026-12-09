@@ -49,6 +49,8 @@ def render(im: Image.Image, event: Event, adjust: dict | None = None, long_edge:
     edge = long_edge or event.long_edge
     if max(im.size) > edge:
         im.thumbnail((edge, edge), Image.LANCZOS)
+    # V2.5 Sharpness: at the output size, on the photo only (never on the signature)
+    im = adjust_mod.sharpen(im, adjust, max(im.size) / 2048)
     return apply_signature(im, event)
 
 

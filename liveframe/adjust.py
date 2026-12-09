@@ -23,7 +23,7 @@ import threading
 import time
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageEnhance, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter, ImageOps, ImageStat
 
 # name: (min, max, step) of the stored value. V2.2.3: the screen moves each slider from -100 to +100 in steps
 # of 1 on a curve that is gentle near 0 (see SLIDER_CURVE in web/index.html); the value it stores is finer
@@ -39,9 +39,12 @@ SLIDERS = {
     "tint": (-100, 100, 1),         # V2.3
     "vibrance": (-100, 100, 1),     # V2.3
     "saturation": (-100, 100, 1),
+    "clarity": (-100, 100, 1),      # V2.5: local contrast (midtones), like Lightroom's Clarity
+    "sharpness": (0, 100, 1),       # V2.5: applied at the photo's final size (treat.render), after the Look
 }
 GROUPS = {"light": ["exposure", "contrast", "highlights", "shadows", "whites", "blacks"],
-          "color": ["temperature", "tint", "vibrance", "saturation"]}
+          "color": ["temperature", "tint", "vibrance", "saturation"],
+          "detail": ["clarity", "sharpness"]}
 TONE = ("exposure", "contrast", "highlights", "shadows", "whites", "blacks", "temperature", "tint")
 MAX_PRESETS = 9  # shortcuts 1–9
 GAMMA = 2.2
@@ -109,7 +112,28 @@ def apply(img: Image.Image, adj: dict | None) -> Image.Image:
         img = _vibrance(img, a["vibrance"] / 100)
     if a["saturation"]:
         img = ImageEnhance.Color(img).enhance(1 + a["saturation"] / 100)
+    if a["clarity"]:
+        img = _clarity(img, a["clarity"] / 100)
     return img
+
+
+def _clarity(img: Image.Image, c: float) -> Image.Image:
+    """Local contrast with a wide radius (relative to the photo, so the preview and the export match).
+    + adds punch to textures and edges in the midtones; − softens (skin, haze)."""
+    radius = max(2.0, max(img.size) * 0.012)
+    if c > 0:
+        return img.filter(ImageFilter.UnsharpMask(radius=radius, percent=int(round(c * 60)), threshold=2))
+    return Image.blend(img, img.filter(ImageFilter.GaussianBlur(radius * 0.6)), min(1.0, -c * 0.6))
+
+
+def sharpen(img: Image.Image, adj: dict | None, edge_ratio: float = 1.0) -> Image.Image:
+    """Sharpness (0–100) at the output size. edge_ratio = output long edge / 2048 keeps the small preview
+    and the gallery photo looking the same."""
+    s = clean(adj).get("sharpness", 0) if adj else 0
+    if not s:
+        return img
+    radius = max(0.6, 1.0 * edge_ratio)
+    return img.filter(ImageFilter.UnsharpMask(radius=radius, percent=int(round(s * 1.6)), threshold=3))
 
 
 def _vibrance(img: Image.Image, v: float) -> Image.Image:
@@ -184,7 +208,7 @@ def _white_balance(small: Image.Image) -> tuple[int, int]:
     return (0 if abs(temp) < 3 else temp), (0 if abs(tint) < 3 else tint)
 
 
-def auto(img: Image.Image) -> dict:
+def auto(img: Image.Image, look=None) -> dict:
     """One click, like Lightroom's Auto (V2.3.1): reads the photo's own histogram and grays.
 
     - Exposure: measured like a light meter (log-average), so a dark photo is lifted toward a healthy middle
@@ -195,10 +219,17 @@ def auto(img: Image.Image) -> dict:
     - White balance: small Temperature / Tint moves from the photo's near-gray areas (see _white_balance).
     - Safety net: the result is measured, and if the photo came out darker than it was (and it wasn't
       overexposed), whatever darkened it is taken back. The sliders show what changed, to fine-tune.
+    - V2.5, look: the event's Look (a function photo → photo with the LUT). Auto measures what the client will
+      see, Look included: a LUT that already brightens / adds contrast (S-Log → Rec.709) no longer gets
+      Auto's lift on top of it (that was the blown-out Auto at the Ferrari event). And it protects the
+      highlights: if the result (with the Look) clips more than the photo did, Whites go back to 0, the
+      exposure lift comes down and Highlights recover, until it doesn't.
     """
     small = ImageOps.exif_transpose(img).convert("RGB")
     small.thumbnail((320, 320))
-    lum = _luma_hist(small)
+    final = (lambda a: look(apply(small, a))) if look else (lambda a: apply(small, a))
+    view = look(small) if look else small                     # what the client sees with no adjustment
+    lum = _luma_hist(view)
     total = sum(lum) or 1
     median, mean = _pct(lum, 0.5), sum(i * n for i, n in enumerate(lum)) / total / 255
     clipped0 = sum(lum[250:]) / total
@@ -243,7 +274,7 @@ def auto(img: Image.Image) -> dict:
 
     # safety net: never darker than it came (unless it was overexposed) -------------------------------
     def bright(adjust_values):
-        h = _luma_hist(apply(small, adjust_values))
+        h = _luma_hist(final(adjust_values))
         return 0.5 * _pct(h, 0.5) + 0.5 * sum(i * n for i, n in enumerate(h)) / (sum(h) or 1) / 255
 
     if not overexposed:
@@ -256,6 +287,23 @@ def auto(img: Image.Image) -> dict:
             adj = clean(adj)
         if bright(adj) < key - 0.01:  # still darker: keep only white balance and the shadows lift
             adj = clean({**{k2: 0 for k2 in SLIDERS}, "temperature": temp, "tint": tint, "shadows": shadows})
+
+    # highlights: never more blown out than the photo already was (V2.5) -------------------------------
+    def clipped_after(adjust_values):
+        h = _luma_hist(final(adjust_values))
+        return sum(h[250:]) / (sum(h) or 1)
+
+    allowed = max(clipped0, 0.01) + 0.005
+    for _ in range(8):
+        if clipped_after(adj) <= allowed:
+            break
+        if adj["whites"] > 0:
+            adj["whites"] = 0
+        elif adj["exposure"] > 0:
+            adj["exposure"] = max(0.0, adj["exposure"] - 0.2)
+        if adj["highlights"] > -70:
+            adj["highlights"] -= 12
+        adj = clean(adj)
     return adj
 
 

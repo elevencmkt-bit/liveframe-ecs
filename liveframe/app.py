@@ -285,12 +285,17 @@ def make_handler(studio: Studio, ftp: CameraFTP | None = None):
                     if action == "cover":
                         return self._json(studio.shuffle_cover(slug))
                     if action == "notify":
-                        return self._json(studio.send_sms(slug, str(body.get("kind", "update"))))
+                        only = body.get("to")  # V2.5: just these recipients (added during the event)
+                        if only is not None and (not isinstance(only, list) or not all(isinstance(x, str) for x in only)):
+                            raise StudioError("to must be a list")
+                        return self._json(studio.send_sms(slug, str(body.get("kind", "update")), only=only or None))
                     if action == "delete":  # V2.3
                         return self._json(studio.delete_event(slug, bool(body.get("gallery")), bool(body.get("files")),
                                                               str(body.get("confirm") or "")))
                     if action == "open-folder":  # V2.3 Add photos → Show in Finder
                         return self._json(studio.open_photo_folder(slug))
+                    if action == "missing-hide":  # V2.5: "I deleted these on the camera"
+                        return self._json(studio.hide_missing(slug))
                     if action == "gallery":
                         return self._json(studio.refresh_gallery(slug))
                 return self._json({"error": "not found"}, 404)
@@ -327,7 +332,8 @@ class Server:
         self.ftp = None
         try:
             self.ftp = CameraFTP(self.studio.inbox, port=ftp_port if ftp_port is not None
-                                 else int(self.studio.settings()["ftp_port"]))
+                                 else int(self.studio.settings()["ftp_port"]),
+                                 on_partial=self.studio.note_interrupted)
             self.ftp.start()
             self.studio.camera = self.ftp.status
         except Exception as exc:  # e.g. port taken: the app still works with tethering

@@ -100,7 +100,7 @@ class TestBeforeAfter(test_app.TestScreen):
     def test_screen_has_v223_controls(self):
         code, html = self.call("/")
         self.assertEqual(code, 200)
-        for s in (b'id="ba"', b"Before / After", b"<kbd>B</kbd>", b"SLIDER_CURVE", b'name="client_email"',
+        for s in (b'id="ba"', b"Before / After", b"<kbd>B</kbd>", b"SLIDER_CURVE", b'name="client_emails"',
                   b'name="notice_channel"', b"Send test email", b"object-fit: contain"):
             self.assertIn(s, html)
 

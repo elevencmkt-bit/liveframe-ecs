@@ -38,6 +38,12 @@ CREATE TABLE IF NOT EXISTS edits (
     preset      TEXT,                   -- name of the preset used, if any
     updated_at  REAL NOT NULL
 );
+-- V2.5: camera files whose FTP transfer was cut off (Wi-Fi lost, video started): the camera marks them
+-- as failed and doesn't send them again by itself
+CREATE TABLE IF NOT EXISTS interrupted (
+    name        TEXT PRIMARY KEY,
+    at          REAL NOT NULL
+);
 """
 
 
@@ -111,6 +117,17 @@ class Ledger:
     def record_notice(self, count: int, message: str, at: float | None = None) -> None:
         self.conn.execute("INSERT INTO notices(at, count, message) VALUES (?,?,?)",
                           (time.time() if at is None else at, count, message))
+
+    # V2.5 missing photos ----------------------------------------------------
+    def add_interrupted(self, name: str, at: float | None = None) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO interrupted(name, at) VALUES (?,?)",
+                          (name, time.time() if at is None else at))
+
+    def interrupted(self) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT name FROM interrupted ORDER BY at")]
+
+    def source_names(self) -> list[str]:
+        return [r[0] for r in self.conn.execute("SELECT source_name FROM files")]
 
     # V2.2 quick fix ---------------------------------------------------------
     def get_edit(self, output_name: str) -> dict | None:

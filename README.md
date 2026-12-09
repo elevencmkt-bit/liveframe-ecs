@@ -1,5 +1,29 @@
 # LiveFrame ECS
 
+## V2.5 · ajustes do primeiro evento real (Ferrari, 07/12/2026)
+
+Versão do app depois do evento Ferrari (no Hub: "LiveFrame V2.3 · ajustes"; o número do app segue 2.4 → 2.5).
+
+1. **Internet lenta não segura mais a câmera.** Antes, o envio para a galeria rodava na mesma fila que recebe a câmera: com a internet do celular, cada foto levava até 25 s para subir e, nesse tempo, nada novo entrava. Agora são duas filas: *câmera → Mac* (roteador, sem internet) roda sempre na hora; *Mac → galeria / SMS* roda à parte. O selo do topo mostra só o lado da internet: *Online ✓*, *Sending 12 to the gallery · ~3 min*, *Slow internet · 12 waiting* (mais de 8 s por foto), *Upload failing* ou *Offline*. Na tela do evento, a fila mostra também segundos por foto e KB/s. O envio de cada foto espera até 90 s sem dados (antes 25 s, que em 4G fraco virava tentativa infinita).
+   - *Versão leve primeiro, alta depois*: avaliado e não feito. A foto que vai para a galeria já é a versão web (2048 px, ~1 MB); o original da câmera nunca sai do Mac. Uma segunda subida "em alta" dobraria o uso da internet e pediria mudança no Hub.
+2. **Vídeo não trava nada.** Arquivo de vídeo (MP4/MOV/MXF) vai direto para `video/` sem ser lido (antes o app calculava o hash do arquivo inteiro, GBs, segurando as fotos de trás). Não conta como falha nem como foto faltando. Causa provável das fotos antes do vídeo: a A7 III interrompe o envio quando começa a gravar, e a foto que estava indo fica "falha" na câmera (ver item 3).
+3. **Fotos que não chegaram.** A A7 III (firmware 4.04) não reenvia sozinha uma foto cuja transferência caiu no meio: marca como falha e segue. O app agora:
+   - guarda o nome de toda transferência cortada (servidor FTP → `interrupted` no `state.sqlite` do evento, e no log: `camera transfer of DSC… was cut off`);
+   - acha os buracos na numeração (DSC00123 … DSC00242), juntando o que já entrou, o que está chegando, RAW ignorados e repetidos;
+   - mostra na tela do evento: **"120 photos didn't arrive from the camera (DSC00123 to DSC00242)"** + o passo único na câmera (*MENU → Network → FTP Transfer Func. → FTP Transfer → Target Group: All · Transfer Target: Not Transferred → OK*). A câmera manda só o que falta e o aviso some sozinho quando as fotos entram.
+   - Foto apagada na câmera também deixa buraco: *Deleted on the camera? Hide this* esconde a lista atual (buraco novo volta a aparecer). Salto maior que 999 números (outro cartão) não conta.
+   - O app não consegue puxar foto da câmera: no FTP é a câmera que envia.
+4. **Mais de um destinatário.** No New / Edit event: vários celulares e emails (*+ Add another mobile / email*, até 10 de cada). Link da galeria, avisos de hora em hora e *Send update now* vão para todos. Na tela do evento, *+ add someone*: ao salvar com gente nova num evento ao vivo ou pausado, o app pergunta se manda o link da galeria só para os novos. Eventos antigos continuam com o número/email que tinham.
+5. **Tratamento.**
+   - **Auto conservador e medido com o Look.** Causa do "Auto estourando": o Auto media a foto da câmera e a LUT entrava depois clareando de novo (um somava com o outro). Agora o Auto mede o resultado já com o Look do evento e protege as altas luzes: se o resultado estourar mais do que a foto já estourava, tira o Whites, baixa a exposição e recupera Highlights até parar de estourar.
+   - **Detail:** *Clarity* (contraste local, −100 a +100) e *Sharpness* (0 a 100, aplicada no tamanho final da foto, nunca na assinatura). Com os 10 de antes, o painel fica no nível do painel básico do Lightroom. Curva: não entrou (Contrast + Whites/Blacks + Highlights/Shadows cobrem; fica para depois se fizer falta).
+   - Editor pronto: avaliado e descartado (os prontos tratam só a prévia no navegador, não usam o Look e têm licença paga).
+6. **Presets num dropdown.** No painel da foto: *Preset* [lista] *+ Save*. A lista mostra "1 · Dark booth"…; escolher aplica na foto aberta; teclas 1–9 continuam. *Manage presets* (apagar) segue embaixo dos sliders.
+
+7. **Textos da tela sem termo técnico (volta da conferência).** Evento antigo, de antes dos Looks: *"This event keeps the look it was created with"* (antes aparecia o nome do .cube e da assinatura). Look sem os arquivos no Mac: *"Not ready yet"* (antes *"file missing"*); no Mac do Levi os Looks ECS Clean e ECS Neutral têm os arquivos e aparecem normais. O "file missing" dos prints anteriores era só do ambiente de print, sem os arquivos de assinatura.
+
+Rotas novas: `POST /api/events/<e>/missing-hide`; `POST /api/events/<e>/notify` aceita `{"kind": "start", "to": [...]}`; `GET /api/state` traz `upload` (`queue`, `per_photo`, `kbps`, `eta`, `state`); o resumo do evento traz `missing`, `client_mobiles`, `client_emails`.
+
 ## V2.4 · LiveTake: vídeo curto ao vivo, até 30 s (04/12/2026)
 
 Produto separado do LiveFrame (que continua só foto): mesma app, tela própria. Na tela do evento, botão **🎬 LiveTake**.

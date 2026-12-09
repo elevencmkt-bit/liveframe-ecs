@@ -35,11 +35,19 @@ def run(event: Event, dry_run: bool = False, now: float | None = None) -> Notice
         notice = build(event, ledger, now)
         if notice is None or dry_run:
             return notice
-        r = sms.send(event.client_mobile, notice.message)  # raises SMSError; nothing recorded then
+        mobiles = event.client_mobiles or [event.client_mobile]
+        results = []
+        for i, to in enumerate(mobiles):  # V2.5: every mobile of the event
+            try:
+                results.append((to, sms.send(to, notice.message)))
+            except sms.SMSError:
+                if i == len(mobiles) - 1 and not results:
+                    raise  # nobody got it: nothing recorded
         ledger.record_notice(notice.count, notice.message, now)
     finally:
         ledger.close()
-    sms.log_entry(event.root / "sms.log", event.client_mobile, "update", r["status"], "", notice.count)
-    with open(event.root / "notices.log", "a", encoding="utf-8") as fh:
-        fh.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t+{notice.count}\tSMS {event.client_mobile}\n")
+    for to, r in results:
+        sms.log_entry(event.root / "sms.log", to, "update", r["status"], "", notice.count)
+        with open(event.root / "notices.log", "a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M')}\t+{notice.count}\tSMS {to}\n")
     return notice
