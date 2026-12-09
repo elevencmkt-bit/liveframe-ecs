@@ -1,8 +1,12 @@
 # LiveFrame ECS
 
+## V2.5.1 · sem LiveTake (09/12/2026)
+
+A 2.5.0 saiu por cima do código da 2.4 e trouxe de volta o botão e a tela 🎬 LiveTake, que o Levi já tinha tirado do LiveFrame em 04/12 (o LiveTake é um app separado, repositório `livetake-ecs`). A 2.5.1 é a 2.5.0 sem nada do LiveTake: sem botão, sem tela, sem rotas, sem autoteste e sem a seção do README. Os 6 pontos da Ferrari ficam iguais.
+
 ## V2.5 · ajustes do primeiro evento real (Ferrari, 07/12/2026)
 
-Versão do app depois do evento Ferrari (no Hub: "LiveFrame V2.3 · ajustes"; o número do app segue 2.4 → 2.5).
+Versão do app depois do evento Ferrari (no Hub: "LiveFrame V2.3 · ajustes"; o número do app vai para 2.5).
 
 1. **Internet lenta não segura mais a câmera.** Antes, o envio para a galeria rodava na mesma fila que recebe a câmera: com a internet do celular, cada foto levava até 25 s para subir e, nesse tempo, nada novo entrava. Agora são duas filas: *câmera → Mac* (roteador, sem internet) roda sempre na hora; *Mac → galeria / SMS* roda à parte. O selo do topo mostra só o lado da internet: *Online ✓*, *Sending 12 to the gallery · ~3 min*, *Slow internet · 12 waiting* (mais de 8 s por foto), *Upload failing* ou *Offline*. Na tela do evento, a fila mostra também segundos por foto e KB/s. O envio de cada foto espera até 90 s sem dados (antes 25 s, que em 4G fraco virava tentativa infinita).
    - *Versão leve primeiro, alta depois*: avaliado e não feito. A foto que vai para a galeria já é a versão web (2048 px, ~1 MB); o original da câmera nunca sai do Mac. Uma segunda subida "em alta" dobraria o uso da internet e pediria mudança no Hub.
@@ -23,28 +27,6 @@ Versão do app depois do evento Ferrari (no Hub: "LiveFrame V2.3 · ajustes"; o 
 7. **Textos da tela sem termo técnico (volta da conferência).** Evento antigo, de antes dos Looks: *"This event keeps the look it was created with"* (antes aparecia o nome do .cube e da assinatura). Look sem os arquivos no Mac: *"Not ready yet"* (antes *"file missing"*); no Mac do Levi os Looks ECS Clean e ECS Neutral têm os arquivos e aparecem normais. O "file missing" dos prints anteriores era só do ambiente de print, sem os arquivos de assinatura.
 
 Rotas novas: `POST /api/events/<e>/missing-hide`; `POST /api/events/<e>/notify` aceita `{"kind": "start", "to": [...]}`; `GET /api/state` traz `upload` (`queue`, `per_photo`, `kbps`, `eta`, `state`); o resumo do evento traz `missing`, `client_mobiles`, `client_emails`.
-
-## V2.4 · LiveTake: vídeo curto ao vivo, até 30 s (04/12/2026)
-
-Produto separado do LiveFrame (que continua só foto): mesma app, tela própria. Na tela do evento, botão **🎬 LiveTake**.
-
-**Antes do evento (Setup do LiveTake):** template *Clean cuts* (o único desta rodada), a trilha licenciada (arrastar o M4A/MP3/WAV; o app não traz música), o título do começo (padrão: nome do evento), as 2 linhas do cartão final (padrão: cliente + Eleven Creative Studio) ou um PNG de cartão final, e *Use the event Look* (LUT + assinatura vertical do evento; liga/desliga). O BPM é lido da trilha; dá para digitar se preferir.
-
-**No evento:**
-1. Copiar poucos clipes curtos do cartão/SSD para a pasta de clipes (*Show clips folder*) ou *Add clips*.
-2. Cada clipe é preparado sozinho (cópia leve + leitura de movimento) e a prévia sai quando todos estão prontos.
-3. Ajustar se quiser: ↑ ↓ (ordem), o slider (onde o clipe começa; *Auto start* volta ao automático), *Left / Center / Right* (o pedaço do quadro horizontal que fica no 9:16), *Remove* / *Put back*. Cada mudança refaz a prévia.
-4. **Approve & export** → o arquivo final 1080×1920 (H.264, AAC) é feito em segundo plano e fica no Mac: `work/<evento>/livetake/<evento>-livetake.mp4` (*Show in Finder*). Nada vai para o cliente: a galeria do Hub ainda só aceita foto.
-
-**Como monta:** ordem pela hora de gravação (nomes numerados `01_…`, `2-…` seguem o número); a trilha começa na primeira batida e todo corte cai numa batida; cada plano tem de 1 a 6 s (em blocos de 2 batidas), o vídeo inteiro (com 2 s de cartão final) tem no máximo 30 s; o trecho de cada clipe é o do meio, puxado para onde há mais movimento, sem o começo/fim tremido. Poucos clipes = vídeo mais curto (e não planos lentos): para 30 s, uns 5 a 7 clipes de 6 s ou mais.
-
-**LiveFrame primeiro:** todo ffmpeg do LiveTake roda com prioridade baixa (`nice`), um clipe por vez, prévia pequena (360×640) e o final numa fila própria. No Mac usa a decodificação e o encoder de vídeo do próprio chip (VideoToolbox), com volta automática para o modo normal se falhar.
-
-**Tempos:** a tela mostra *Times on this Mac* (clipe pronto, prévia, arquivo final) e grava em `work/<evento>/livetake/timings.log`. O autoteste do build (`Montar LiveFrame.command`) também imprime `livetake ok (2 clips 4K → preview X s, final Y s …)`.
-
-**Limites desta rodada:** 1 template; só 9:16; sem som ambiente dos clipes (a trilha cobre tudo); sem legenda; sem tracking automático (só Left/Center/Right); sem upload para a galeria. Clipe em S-Log/HLG com a LUT de foto fica com cor errada: para o LiveTake, gravar em perfil padrão ou desligar o Look. RAW de vídeo não.
-
-Rotas novas: `GET /api/events/<e>/livetake`, `POST /api/events/<e>/livetake/{setup,edit,approve,retry,open-folder,add-clip}`, `POST /api/livetake/music`, `GET /livetake/<e>/{preview,final}.mp4` (com Range), `GET /livetake-thumb/<e>/<clipe>`.
 
 ## V2.3.1 · Auto que lê a foto e miniaturas que não ficam pretas (04/12/2026)
 
